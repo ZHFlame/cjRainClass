@@ -1,9 +1,31 @@
 from rainclass_auth import RainClassAuth
 from lesson import Lesson
 
+
+def choose_lessons(classrooms):
+    """交互选择要签到的课程；回车=全部，q=跳过"""
+    try:
+        raw = input("请选择要签到的课程编号（空格/逗号分隔，回车=全部，q=跳过）: ").strip()
+    except EOFError:
+        print("非交互环境，跳过签到")
+        return []
+
+    if raw.lower() == "q":
+        return []
+    if not raw:
+        return classrooms
+
+    indexes = set()
+    for part in raw.replace(",", " ").split():
+        if part.isdigit() and 1 <= int(part) <= len(classrooms):
+            indexes.add(int(part))
+        else:
+            print(f"忽略无效编号: {part}")
+    return [classrooms[i - 1] for i in sorted(indexes)]
+
+
 def main():
     auth = RainClassAuth()
-    lesson = Lesson()
     preview = None
     try:
         for attempt in range(1, 4):
@@ -19,7 +41,16 @@ def main():
                 print(f"cookies: {dict(auth.client.cookies)}")
                 print(f"用户信息: {auth.get_basic_info()}")
                 auth.save_cookies()
-                lesson.list_on_lessons()
+
+                lesson = Lesson(auth)
+                classrooms = lesson.list_on_lessons()
+                if classrooms:
+                    for classroom in choose_lessons(classrooms):
+                        try:
+                            result = lesson.checkin_lesson(classroom["lessonId"])
+                            print(f"签到成功: {classroom.get('courseName')} -> {result}")
+                        except Exception as e:
+                            print(f"签到失败: {classroom.get('courseName')}: {e}")
                 break
 
             auth.close_qr_window(preview)
