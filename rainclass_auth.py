@@ -1,10 +1,9 @@
-# rainclass_auth.py
 import httpx
-import qrcode
-import time
+import ssl
 import shutil
 import subprocess
 import sys
+import truststore
 from pathlib import Path
 from typing import Optional, Dict, Any
 
@@ -13,61 +12,44 @@ class RainClassAuth:
     def __init__(self, base_url="https://changjiang.yuketang.cn"):
         self.client = httpx.Client(
             base_url=base_url,
-            timeout=35.0,
+            timeout=45.0,
             follow_redirects=True,
+            # 使用系统信任链，兼容系统代理（如 Clash）的证书
+            verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
             headers={
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                              "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-                              "Version/26.6.2 Safari/605.1.15",
+                "Accept": "application/json, text/plain, */*",
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) RainClassroom/7.1.2 Chrome/142.0.7444.265 Electron/39.8.9 Safari/537.36",
+                "X-Client": "desktop",
+                "desktop-v": "v2",
                 "xtbz": "ykt",
-                "X-Requested-With": "XMLHttpRequest",
-                "x-client": "web, h5",
-                "Xt-Agent": "h5",
             },
         )
 
-    def get_csrf_token(self) -> str :
-        """步骤1：获取 csrftoken"""
-        response = self.client.get("/v/course_meta/user_info")
-        response.raise_for_status()
-        csrf_token = response.cookies.get("csrftoken")
-        if not csrf_token:
-            raise ValueError("未能获取CSRFToken")
-        return csrf_token
-
     def get_qr_info(self) -> Dict[str, Any]:
-        """第二步：获取 qrContent 和 token"""
-        csrf = self.get_csrf_token()
-        # 请求头中携带 CSRF Token [citation:1]
-        resp = self.client.get(
-            "/api/v3/user/login/app-web-pre-info",
-            headers={"X-CSRFToken": csrf},
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        """获取 qrContent 和 token"""
+        response = self.client.get("/api/v3/user/login/pre-info")
+        response.raise_for_status()
+        data = response.json()
 
         if data.get("code") != 0:
             raise RuntimeError(f"获取二维码失败: {data.get('msg')}")
 
         return {
             "qrContent": data["data"]["qrContent"],
+            "qrImage": data["data"]["qrImage"],
             "token": data["data"]["token"],
         }
 
-    def generate_qr_code(self, qr_content: str, filename: str = "login_qr.png") -> Path:
-        """step3 生成二维码图片并保存"""
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_L,
-            box_size=10,
-            border=4,
-        )
-        qr.add_data(qr_content)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        path = Path(filename).resolve()
-        img.save(path)
-        print(f"登陆二维码已保存为 {path}")
+    def download_qr_image(self, qr_image_url: str, filename: str = "login_qr.png") -> Path:
+        """step3 下载接口返回的二维码图片并保存"""
+        resp = self.client.get(qr_image_url)
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type", "")
+        # Quick Look 依赖扩展名选择解析器，需与实际格式一致
+        ext = ".png" if "png" in content_type else ".jpg"
+        path = Path(filename).with_suffix(ext).resolve()
+        path.write_bytes(resp.content)
+        print(f"登录二维码已保存为 {path}")
         return path
 
     def display_qr_code(self, path: Path) -> Optional[subprocess.Popen]:
@@ -89,34 +71,31 @@ class RainClassAuth:
             proc.terminate()
             print("已关闭二维码窗口")
 
-    def poll_login_status(self, token: str, interval: float = 2.0, max_attempts : int = 60 ) -> Optional[Dict[str, Any]]:
-        """step4: 轮询登录状态"""
-        csrf = self.client.cookies.get("csrftoken","")
-        url = "/api/v3/user/login/app-web-login"
-        for attempt in range(max_attempts):
-            response = self.client.post(
-                url,
-                json={"token": token},
-                headers={"X-CSRFToken": csrf}
-            )
-            response.raise_for_status()
-            result = response.json()
+    def poll_login_status(self, token: str) -> Optional[Dict[str, Any]]:
+        """step4: 长轮询登录状态（服务端会 hold 约30秒）
 
-            if result.get("code") == 0 and result.get("data"):
-                user_data = result["data"]
-                print("登录成功！")
-                return {
-                    "UserID": user_data.get("UserID") or user_data.get("user_id"),
-                    "Auth": user_data.get("Auth") or user_data.get("auth"),
-                }
+        返回用户信息表示登录成功；返回 None 表示二维码超时，需要重新获取。
+        """
+        response = self.client.post("/api/v3/user/login", json={"token": token})
+        response.raise_for_status()
+        result = response.json()
 
-                # 未成功则等待后重试
-            print(f"等待扫码... ({attempt + 1}/{max_attempts}) code={result.get('code')} msg={result.get('msg')}")
-            time.sleep(interval)
+        if result.get("code") == 0:
+            print("登录成功！")
+            return result.get("data") or {}
 
-        print("轮询超时，二维码可能已失效，请重新获取")
+        print(f"扫码未完成: code={result.get('code')} msg={result.get('msg')}")
         return None
+
+    def get_basic_info(self) -> Dict[str, Any]:
+        """登录后获取完整用户信息（依赖登录下发的 sessionid/sid cookie）"""
+        response = self.client.get("/api/v3/user/basic-info")
+        response.raise_for_status()
+        data = response.json()
+
+        if data.get("code") != 0:
+            raise RuntimeError(f"获取用户信息失败: {data.get('msg')}")
+        return data["data"]
 
     def close(self):
         self.client.close()
-

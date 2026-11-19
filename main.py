@@ -5,17 +5,27 @@ def main():
     auth = RainClassAuth()
     preview = None
     try:
-        qr_info = auth.get_qr_info()
-        print(f"qrContent: {qr_info['qrContent']}")
-        print(f"token: {qr_info['token']}")
+        for attempt in range(1, 4):
+            qr_info = auth.get_qr_info()
+            print(f"qrImage: {qr_info['qrImage']}")
 
-        path = auth.generate_qr_code(qr_info["qrContent"])
-        preview = auth.display_qr_code(path)
+            path = auth.download_qr_image(qr_info["qrImage"])
+            preview = auth.display_qr_code(path)
 
-        user = auth.poll_login_status(qr_info["token"])
-        print(f"登录结果: {user}")
-        if user:
-            print(f"cookies: {dict(auth.client.cookies)}")
+            user = auth.poll_login_status(qr_info["token"])
+            if user:
+                print(f"登录结果: {user}")
+                print(f"cookies: {dict(auth.client.cookies)}")
+                print(f"用户信息: {auth.get_basic_info()}")
+                break
+
+            auth.close_qr_window(preview)
+            preview = None
+            if attempt < 3:
+                print(f"二维码已过期，重新获取 ({attempt}/3)")
+
+        else:
+            print("多次刷新后仍未扫码，退出")
     except Exception as e:
         print(f"发生错误: {e}")
     finally:
