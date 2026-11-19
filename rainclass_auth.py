@@ -3,6 +3,8 @@ import ssl
 import shutil
 import subprocess
 import sys
+import time
+import json
 import truststore
 from pathlib import Path
 from typing import Optional, Dict, Any
@@ -10,6 +12,7 @@ from typing import Optional, Dict, Any
 
 class RainClassAuth:
     def __init__(self, base_url="https://changjiang.yuketang.cn"):
+        self.cookie_path = Path("./CookiesData/cookies.json")
         self.client = httpx.Client(
             base_url=base_url,
             timeout=45.0,
@@ -97,5 +100,40 @@ class RainClassAuth:
             raise RuntimeError(f"获取用户信息失败: {data.get('msg')}")
         return data["data"]
 
+    def save_cookies(self) -> None:
+        """把当前 client 的 cookie jar 落盘"""
+        self.cookie_path.parent.mkdir(parents=True, exist_ok=True)
+        data ={
+            "user_info": self.get_basic_info(),
+            "cookies": {c.name: c.value for c in self.client.cookies.jar},
+            "saved_at": int(time.time()),
+            }
+
+        self.cookie_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+        print(f"登录态已保存: {self.cookie_path}")
+
+    def load_cookies(self) -> bool:
+        """从磁盘恢复 cookie 到 client；返回是否成功加载"""
+        if not self.cookie_path.exists():
+            return False
+        try:
+            data = json.loads(self.cookie_path.read_text())
+            cookies = data.get("cookies") or {}
+            if not isinstance(cookies, dict) or not cookies:
+                return False
+            for name, value in cookies.items():
+                self.client.cookies.set(name, value)
+            # 关键：set 之后确认真的写进 jar 了
+            print(f"已恢复 cookie: {list(cookies.keys())}")
+            return True
+        except Exception as e:
+            print(f"恢复 cookie 失败: {e}")
+            return False
+
+    def clear_cookies(self) -> None:
+        self.client.cookies.clear()
+        if self.cookie_path.exists():
+            self.cookie_path.unlink()
+        print("已清除本地登录态")
     def close(self):
         self.client.close()

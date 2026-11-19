@@ -1,8 +1,9 @@
 from rainclass_auth import RainClassAuth
-
+from lesson import Lesson
 
 def main():
     auth = RainClassAuth()
+    lesson = Lesson()
     preview = None
     try:
         for attempt in range(1, 4):
@@ -17,6 +18,8 @@ def main():
                 print(f"登录结果: {user}")
                 print(f"cookies: {dict(auth.client.cookies)}")
                 print(f"用户信息: {auth.get_basic_info()}")
+                auth.save_cookies()
+                lesson.list_on_lessons()
                 break
 
             auth.close_qr_window(preview)
