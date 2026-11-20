@@ -1,6 +1,7 @@
 from typing import Any, Dict, List
 
 from rainclass_auth import RainClassAuth
+from logger import log
 
 
 class Lesson:
@@ -20,6 +21,7 @@ class Lesson:
             raise RuntimeError(f"获取正在进行课程失败: {data.get('msg')}")
 
         classrooms = data.get("data", {}).get("onLessonClassrooms", [])
+        log.info("进行中课程: %d 门", len(classrooms))
         if not classrooms:
             print("当前没有正在进行的课程")
             return []
@@ -31,6 +33,7 @@ class Lesson:
 
     def checkin_lesson(self, lesson_id: str) -> Dict[str, Any]:
         """签到进行中的课程"""
+        log.info("发起签到: lessonId=%s source=%s", lesson_id, self.source)
         response = self.client.post(
             "/api/v3/lesson/checkin",
             json={"lessonId": lesson_id, "source": self.source},
@@ -39,6 +42,7 @@ class Lesson:
         data = response.json()
 
         if data.get("code") != 0:
+            log.warning("签到失败: lessonId=%s msg=%s", lesson_id, data.get("msg"))
             raise RuntimeError(f"签到失败: {data.get('msg')}")
 
         return data.get("data") or {}

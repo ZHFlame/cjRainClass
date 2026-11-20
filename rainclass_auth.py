@@ -9,6 +9,8 @@ import truststore
 from pathlib import Path
 from typing import Optional, Dict, Any
 
+from logger import log
+
 
 class RainClassAuth:
     def __init__(self, base_url="https://changjiang.yuketang.cn"):
@@ -19,6 +21,7 @@ class RainClassAuth:
             follow_redirects=True,
             # 使用系统信任链，兼容系统代理（如 Clash）的证书
             verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
+            event_hooks={"request": [self._log_request], "response": [self._log_response]},
             headers={
                 "Accept": "application/json, text/plain, */*",
                 "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) RainClassroom/7.1.2 Chrome/142.0.7444.265 Electron/39.8.9 Safari/537.36",
@@ -27,6 +30,25 @@ class RainClassAuth:
                 "xtbz": "ykt",
             },
         )
+
+    @staticmethod
+    def _log_request(request: httpx.Request) -> None:
+        request.extensions["_log_start"] = time.time()
+        body = request.content.decode("utf-8", "replace")[:300]
+        log.info("请求 %s %s %s", request.method, request.url, body)
+
+    @staticmethod
+    def _log_response(response: httpx.Response) -> None:
+        # response hook 在响应体读取前触发，先读出来才能记录内容
+        response.read()
+        elapsed = time.time() - response.request.extensions.get("_log_start", time.time())
+        content_type = response.headers.get("content-type", "")
+        if content_type.startswith("image"):
+            body = f"<图片 {len(response.content)} 字节>"
+        else:
+            body = response.text[:800]
+        log.info("响应 %s %s %.2fs %s",
+                 response.status_code, response.request.url, elapsed, body)
 
     def get_qr_info(self) -> Dict[str, Any]:
         """获取 qrContent 和 token"""
@@ -85,9 +107,11 @@ class RainClassAuth:
 
         if result.get("code") == 0:
             print("登录成功！")
+            log.info("登录成功: %s", result.get("data"))
             return result.get("data") or {}
 
         print(f"扫码未完成: code={result.get('code')} msg={result.get('msg')}")
+        log.info("扫码未完成: code=%s msg=%s", result.get("code"), result.get("msg"))
         return None
 
     def get_basic_info(self) -> Dict[str, Any]:
@@ -111,6 +135,8 @@ class RainClassAuth:
 
         self.cookie_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
         print(f"登录态已保存: {self.cookie_path}")
+        log.info("登录态已保存: %s (user id=%s)", self.cookie_path,
+                 data["user_info"].get("id"))
 
     def load_cookies(self) -> bool:
         """从磁盘恢复 cookie 到 client；返回是否成功加载"""
@@ -125,9 +151,11 @@ class RainClassAuth:
                 self.client.cookies.set(name, value)
             # 关键：set 之后确认真的写进 jar 了
             print(f"已恢复 cookie: {list(cookies.keys())}")
+            log.info("已恢复 cookie: %s", list(cookies.keys()))
             return True
         except Exception as e:
             print(f"恢复 cookie 失败: {e}")
+            log.warning("恢复 cookie 失败: %s", e)
             return False
 
     def clear_cookies(self) -> None:
