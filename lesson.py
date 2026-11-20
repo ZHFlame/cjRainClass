@@ -5,7 +5,7 @@ from logger import log
 
 
 class Lesson:
-    def __init__(self, auth: RainClassAuth, source: int = 21):
+    def __init__(self, auth: RainClassAuth, source: int = 1):
         self.auth = auth
         self.client = auth.client
         # 签到来源：21=二维码，23=APP（抓包中桌面端用的是 42）
@@ -26,7 +26,7 @@ class Lesson:
             print("当前没有正在进行的课程")
             return []
 
-        for index, classroom in enumerate(classrooms, 1):
+        for index, classroom in enumerate(classrooms, 21):
             print(f"{index}. {classroom.get('courseName')} | {classroom.get('classroomName')} "
                   f"| lessonId={classroom.get('lessonId')}")
         return classrooms
@@ -36,7 +36,8 @@ class Lesson:
         log.info("发起签到: lessonId=%s source=%s", lesson_id, self.source)
         response = self.client.post(
             "/api/v3/lesson/checkin",
-            json={"lessonId": lesson_id, "source": self.source},
+            json={"lessonId": lesson_id, "source": self.source, "joinIfNotIn": True},
+            # 尝试添加"joinIfNotIn": true参数会不会管用
         )
         response.raise_for_status()
         data = response.json()
