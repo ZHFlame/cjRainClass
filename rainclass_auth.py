@@ -4,32 +4,135 @@ import shutil
 import subprocess
 import sys
 import time
-import json
 import truststore
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 from logger import log
 
+# 固定使用 CourseHelper 的 App 静态头（lib/api/api_service.dart:33-45）。
+# 不再分 web/app/desktop 多套 profile，也不按端点自动切换。
+FIXED_HEADERS = {
+    "User-Agent": "Android",
+    "brand": "google Pixel 9 Pro",
+    "buildnumber": "1610",
+    "xtua": "client=app&tag=1.3.3&platform=Android",
+    "systemversion": "16",
+    "incremental": "14624737",
+    "Accept": "application/json",
+    "isphysicaldevice": "true",
+    "xtbz": "ykt",
+    "x-client": "app",
+}
+
+# 只属于雨课堂会话的头：发往第三方域名时必须剥离
+SESSION_HEADER_NAMES = ("X-CSRFToken", "X-UID", "sessionid", "xtbz",
+                        "x-client", "brand", "uuid", "buildnumber", "xtua",
+                        "systemversion", "incremental", "isphysicaldevice",
+                        "Authorization", "Cookie")
+
 
 class RainClassAuth:
-    def __init__(self, base_url="https://changjiang.yuketang.cn"):
-        self.cookie_path = Path("./CookiesData/cookies.json")
+    def __init__(self, base_url: str = "https://changjiang.yuketang.cn",
+                 transport: Optional[httpx.BaseTransport] = None,
+                 uid: Any = None):
+        self.base_url = base_url.rstrip("/")
+        self._host = (urlparse(self.base_url).hostname or "").lower()
+        self.uid = str(uid) if uid not in (None, "", 0, "0") else ""
+
         self.client = httpx.Client(
-            base_url=base_url,
+            base_url=self.base_url,
             timeout=45.0,
             follow_redirects=True,
             # 使用系统信任链，兼容系统代理（如 Clash）的证书
             verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
-            event_hooks={"request": [self._log_request], "response": [self._log_response]},
-            headers={
-                "Accept": "application/json, text/plain, */*",
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) RainClassroom/7.1.2 Chrome/142.0.7444.265 Electron/39.8.9 Safari/537.36",
-                "X-Client": "desktop",
-                "desktop-v": "v2",
-                "xtbz": "ykt",
+            transport=transport,
+            event_hooks={
+                "request": [self._inject_session_headers, self._log_request],
+                "response": [self._log_response],
             },
+            headers=dict(FIXED_HEADERS),
         )
+
+    # ---------- 请求头 ----------
+
+    def set_uid(self, uid: Any) -> None:
+        """记录账号用户 ID，供 x-uid 头使用。"""
+        if uid not in (None, "", 0, "0"):
+            self.uid = str(uid)
+
+    def _is_primary_url(self, url: httpx.URL) -> bool:
+        host = (url.host or "").lower()
+        if host == self._host:
+            return True
+
+        def is_yuketang(name: str) -> bool:
+            return name == "yuketang.cn" or name.endswith(".yuketang.cn")
+
+        return is_yuketang(self._host) and is_yuketang(host)
+
+    def _cookie_value(self, name: str) -> str:
+        for cookie in self.client.cookies.jar:
+            if cookie.name == name and cookie.value:
+                return cookie.value
+        return ""
+
+    def _inject_session_headers(self, request: httpx.Request) -> None:
+        """固定头之外只补三样：真实 csrftoken、x-uid、重复的 sessionid。
+
+        发往第三方域名（如 mp.weixin.qq.com）时，把这些会话头全部剥掉。
+        """
+        if not self._is_primary_url(request.url):
+            for name in SESSION_HEADER_NAMES:
+                if name in request.headers:
+                    request.headers.pop(name)
+            return
+
+        token = self.csrf_token()
+        if token:
+            request.headers["X-CSRFToken"] = token
+        if self.uid and "x-uid" not in request.headers:
+            request.headers["X-UID"] = self.uid
+        sessionid = self._cookie_value("sessionid")
+        if sessionid and "sessionid" not in request.headers:
+            request.headers["sessionid"] = sessionid
+
+    # ---------- CSRF ----------
+
+    def csrf_token(self) -> str:
+        """返回 cookie jar 里真实下发的 csrftoken，没有则返回空串。"""
+        for cookie in self.client.cookies.jar:
+            if cookie.name == "csrftoken" and cookie.value:
+                return cookie.value
+        return ""
+
+    def ensure_csrf_token(self, force: bool = False) -> str:
+        """确保拿到服务端下发的真实 csrftoken。
+
+        优先复用 cookie 里的值；没有则访问会下发 csrftoken 的页面接口。
+        不再伪造随机 token：伪造值既过不了 CSRF 校验，也会让客户端指纹不一致。
+        """
+        if not force:
+            token = self.csrf_token()
+            if token:
+                return token
+
+        for path in ("/v/course_meta/user_info", "/v2/api/web/courses/list?identity=2"):
+            try:
+                self.client.get(path, timeout=15)
+            except httpx.HTTPError as e:
+                log.warning("获取 csrftoken 的请求失败 %s: %s", path, e)
+                continue
+            token = self.csrf_token()
+            if token:
+                log.info("已从服务端获取真实 csrftoken（来源 %s）", path)
+                return token
+
+        log.warning("未能获取真实 csrftoken；后续请求将不携带 x-csrftoken")
+        return ""
+
+    # ---------- 日志 ----------
 
     @staticmethod
     def _log_request(request: httpx.Request) -> None:
@@ -49,6 +152,8 @@ class RainClassAuth:
             body = response.text[:800]
         log.info("响应 %s %s %.2fs %s",
                  response.status_code, response.request.url, elapsed, body)
+
+    # ---------- 登录 ----------
 
     def get_qr_info(self) -> Dict[str, Any]:
         """获取 qrContent 和 token"""
@@ -108,11 +213,44 @@ class RainClassAuth:
         if result.get("code") == 0:
             print("登录成功！")
             log.info("登录成功: %s", result.get("data"))
-            return result.get("data") or {}
+            user = result.get("data") or {}
+            self.set_uid(user.get("id"))
+            # 登录后会话可能重新下发 csrftoken，重新读一次
+            self.ensure_csrf_token()
+            return user
 
         print(f"扫码未完成: code={result.get('code')} msg={result.get('msg')}")
         log.info("扫码未完成: code=%s msg=%s", result.get("code"), result.get("msg"))
         return None
+
+    def login_by_qr(self, max_attempts: int = 3) -> Optional[Dict[str, Any]]:
+        """完整扫码登录流程：取码 → 弹窗展示 → 长轮询，二维码过期则重新获取"""
+        preview = None
+        # 先确保有真实 csrftoken 再走登录接口
+        self.ensure_csrf_token()
+        try:
+            for attempt in range(1, max_attempts + 1):
+                qr_info = self.get_qr_info()
+                # pre-info 响应也可能下发 csrftoken，提交登录前再确认一次
+                self.ensure_csrf_token()
+                print(f"qrImage: {qr_info['qrImage']}")
+
+                path = self.download_qr_image(qr_info["qrImage"])
+                preview = self.display_qr_code(path)
+
+                user = self.poll_login_status(qr_info["token"])
+                self.close_qr_window(preview)
+                preview = None
+                if user:
+                    return user
+
+                if attempt < max_attempts:
+                    print(f"二维码已过期，重新获取 ({attempt}/{max_attempts})")
+            print("多次刷新后仍未扫码，放弃登录")
+            log.warning("多次刷新后仍未扫码，放弃登录")
+            return None
+        finally:
+            self.close_qr_window(preview)
 
     def get_basic_info(self) -> Dict[str, Any]:
         """登录后获取完整用户信息（依赖登录下发的 sessionid/sid cookie）"""
@@ -122,46 +260,56 @@ class RainClassAuth:
 
         if data.get("code") != 0:
             raise RuntimeError(f"获取用户信息失败: {data.get('msg')}")
-        return data["data"]
+        info = data["data"]
+        self.set_uid(info.get("id"))
+        return info
 
-    def save_cookies(self) -> None:
-        """把当前 client 的 cookie jar 落盘"""
-        self.cookie_path.parent.mkdir(parents=True, exist_ok=True)
-        data ={
-            "user_info": self.get_basic_info(),
-            "cookies": {c.name: c.value for c in self.client.cookies.jar},
-            "saved_at": int(time.time()),
-            }
+    # ---------- Cookie ----------
 
-        self.cookie_path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
-        print(f"登录态已保存: {self.cookie_path}")
-        log.info("登录态已保存: %s (user id=%s)", self.cookie_path,
-                 data["user_info"].get("id"))
+    def export_cookies(self) -> Dict[str, str]:
+        """导出当前 client 的 cookie jar 为 {name: value}（含服务端轮换后的新值）"""
+        return {c.name: c.value for c in self.client.cookies.jar if c.value}
 
-    def load_cookies(self) -> bool:
-        """从磁盘恢复 cookie 到 client；返回是否成功加载"""
-        if not self.cookie_path.exists():
-            return False
-        try:
-            data = json.loads(self.cookie_path.read_text())
-            cookies = data.get("cookies") or {}
-            if not isinstance(cookies, dict) or not cookies:
-                return False
-            for name, value in cookies.items():
-                self.client.cookies.set(name, value)
-            # 关键：set 之后确认真的写进 jar 了
-            print(f"已恢复 cookie: {list(cookies.keys())}")
-            log.info("已恢复 cookie: %s", list(cookies.keys()))
-            return True
-        except Exception as e:
-            print(f"恢复 cookie 失败: {e}")
-            log.warning("恢复 cookie 失败: %s", e)
-            return False
+    def apply_cookies(self, cookies: Dict[str, Any]) -> None:
+        """清空现有 cookie，再恢复指定账号的 cookie。
 
-    def clear_cookies(self) -> None:
+        显式绑定 domain，避免无 domain 的 cookie 被 httpx 发送到第三方域名。
+        """
         self.client.cookies.clear()
-        if self.cookie_path.exists():
-            self.cookie_path.unlink()
-        print("已清除本地登录态")
+        for name, raw in cookies.items():
+            if name.startswith("__"):
+                continue
+            if isinstance(raw, dict):
+                value = raw.get("value")
+                domain = raw.get("domain") or self._host
+                path = raw.get("path") or "/"
+            else:
+                value = raw
+                domain = self._host
+                path = "/"
+            if value in (None, ""):
+                continue
+            self.client.cookies.set(str(name), str(value), domain=str(domain), path=str(path))
+        log.info("已恢复 cookie: %s", list(cookies.keys()))
+
+    # ---------- 会话 ----------
+
+    def validate_session(self) -> Optional[Dict[str, Any]]:
+        """校验当前 cookie 是否有效：有效返回用户信息，失效返回 None"""
+        self.ensure_csrf_token()
+        try:
+            response = self.client.get("/api/v3/user/basic-info")
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as e:
+            log.warning("cookie 校验请求失败: %s", e)
+            return None
+
+        if data.get("code") != 0 or not data.get("data"):
+            log.info("cookie 已失效: code=%s msg=%s", data.get("code"), data.get("msg"))
+            return None
+        info = data["data"]
+        self.set_uid(info.get("id"))
+        return info
+
     def close(self):
         self.client.close()

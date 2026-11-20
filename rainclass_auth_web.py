@@ -12,18 +12,21 @@ from typing import Optional, Dict, Any
 
 class RainClassAuth:
     def __init__(self, base_url="https://changjiang.yuketang.cn"):
+        self.base_url = base_url.rstrip("/")
+        # Web 会话头：xtbz + 同源 Referer。
+        # 不再使用 x-client: web, h5 / X-Requested-With / Xt-Agent：
+        # 这套 H5 头会让 /api/v3/app/scan 直接 400（见 CourseHelper 逆向报告）。
         self.client = httpx.Client(
-            base_url=base_url,
+            base_url=self.base_url,
             timeout=35.0,
             follow_redirects=True,
             headers={
                 "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                              "AppleWebKit/605.1.15 (KHTML, like Gecko) "
-                              "Version/26.6.2 Safari/605.1.15",
+                              "AppleWebKit/537.36 (KHTML, like Gecko) "
+                              "Chrome/142.0.0.0 Safari/537.36",
                 "xtbz": "ykt",
-                "X-Requested-With": "XMLHttpRequest",
-                "x-client": "web, h5",
-                "Xt-Agent": "h5",
+                "Referer": self.base_url + "/v2/web/index",
+                "Accept": "application/json, text/plain, */*",
             },
         )
 

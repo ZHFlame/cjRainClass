@@ -5,10 +5,14 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="4b8269f5-cbb1-44ce-9035-f23bb999e452" name="更改" comment="">
+      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/lesson.py" beforeDir="false" afterPath="$PROJECT_DIR$/lesson.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/login_qr.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/login_qr.jpg" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/logs/rainclass.log" beforeDir="false" afterPath="$PROJECT_DIR$/logs/rainclass.log" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/rainclass_auth.py" beforeDir="false" afterPath="$PROJECT_DIR$/rainclass_auth.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/rainclass_auth_web.py" beforeDir="false" afterPath="$PROJECT_DIR$/rainclass_auth_web.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -28,23 +32,23 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.000261663523626" />
-      <entry key="MS500" value="1.2024158636079378" />
-      <entry key="S2" value="2.251478414147381" />
-      <entry key="S5" value="3.5926528251827" />
-      <entry key="S10" value="4.582736236166235" />
-      <entry key="S30" value="5.808385862897267" />
-      <entry key="S60" value="6.318186665138355" />
-      <entry key="M2" value="6.6326313925519065" />
-      <entry key="M5" value="6.84592085183959" />
-      <entry key="M10" value="6.921738290555992" />
-      <entry key="M15" value="6.948660238432016" />
-      <entry key="M30" value="7.007471693096161" />
-      <entry key="H1" value="7.170953966875083" />
-      <entry key="H2" value="7.574373161055278" />
-      <entry key="H4" value="12.747183685469151" />
-      <entry key="D1" value="111.12510406138124" />
-      <entry key="W1" value="182.0934160142395" />
+      <entry key="MS100" value="1.0000012485577061" />
+      <entry key="MS500" value="1.1116421014281512" />
+      <entry key="S2" value="1.9707599380878973" />
+      <entry key="S5" value="2.500732784757944" />
+      <entry key="S10" value="2.8089081470181734" />
+      <entry key="S30" value="3.584493608678778" />
+      <entry key="S60" value="4.117317600513979" />
+      <entry key="M2" value="4.502421422985107" />
+      <entry key="M5" value="4.794373828742302" />
+      <entry key="M10" value="5.23048485455952" />
+      <entry key="M15" value="6.072620194316919" />
+      <entry key="M30" value="8.823567792481267" />
+      <entry key="H1" value="12.087534643214926" />
+      <entry key="H2" value="15.004488607467867" />
+      <entry key="H4" value="19.156008711466406" />
+      <entry key="D1" value="104.94821214558112" />
+      <entry key="W1" value="193.86862011645155" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -54,35 +58,35 @@
       <entry key="S10" value="0.0" />
       <entry key="S30" value="0.0" />
       <entry key="S60" value="0.0" />
-      <entry key="M2" value="3.236795361816071E-170" />
-      <entry key="M5" value="3.046676228214769E-68" />
-      <entry key="M10" value="3.3767276576927632E-34" />
-      <entry key="M15" value="7.642695284072867E-23" />
-      <entry key="M30" value="1.7515393844131347E-11" />
-      <entry key="H1" value="9.018278613479776E-6" />
-      <entry key="H2" value="0.00761401116438011" />
-      <entry key="H4" value="0.24785624479791626" />
-      <entry key="D1" value="4.905968483102689" />
-      <entry key="W1" value="8.25108968020187" />
+      <entry key="M2" value="9.148021157839878E-246" />
+      <entry key="M5" value="1.8378542667751424E-98" />
+      <entry key="M10" value="2.622638416426482E-49" />
+      <entry key="M15" value="6.457654420385945E-33" />
+      <entry key="M30" value="1.6100302467310543E-16" />
+      <entry key="H1" value="2.7342027282475704E-8" />
+      <entry key="H2" value="4.192441788871551E-4" />
+      <entry key="H4" value="0.05816029912878898" />
+      <entry key="D1" value="3.8529722536836446" />
+      <entry key="W1" value="7.971158935494341" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.9661721532986048" />
-      <entry key="MS500" value="1.191396182296526" />
-      <entry key="S2" value="2.243953787029522" />
-      <entry key="S5" value="3.5872976533280747" />
-      <entry key="S10" value="4.578664501771157" />
-      <entry key="S30" value="5.8054966567923945" />
-      <entry key="S60" value="6.316233906354645" />
-      <entry key="M2" value="6.631476513448992" />
-      <entry key="M5" value="6.845407313724706" />
-      <entry key="M10" value="6.921472075915472" />
-      <entry key="M15" value="6.9484804772893884" />
-      <entry key="M30" value="7.007378937016704" />
-      <entry key="H1" value="7.1709122279570465" />
-      <entry key="H2" value="7.581949587957456" />
-      <entry key="H4" value="12.994899126248537" />
-      <entry key="D1" value="116.0307124472938" />
-      <entry key="W1" value="190.34442164746656" />
+      <entry key="MS100" value="0.9395239450448992" />
+      <entry key="MS500" value="1.0982509253796269" />
+      <entry key="S2" value="1.9654664272493059" />
+      <entry key="S5" value="2.498127675017596" />
+      <entry key="S10" value="2.807363404093034" />
+      <entry key="S30" value="3.5835753185283927" />
+      <entry key="S60" value="4.116699947973617" />
+      <entry key="M2" value="4.5020537737375514" />
+      <entry key="M5" value="4.79420902893363" />
+      <entry key="M10" value="5.23039467883159" />
+      <entry key="M15" value="6.072551983137353" />
+      <entry key="M30" value="8.823520928830913" />
+      <entry key="H1" value="12.087503635362564" />
+      <entry key="H2" value="15.004887451190731" />
+      <entry key="H4" value="19.21412590166731" />
+      <entry key="D1" value="108.8008997696445" />
+      <entry key="W1" value="201.83969759228896" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{
@@ -98,6 +102,7 @@
   "keyToString": {
     "ASKED_SHARE_PROJECT_CONFIGURATION_FILES": "true",
     "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "Python.lesson.executor": "Run",
     "Python.main.executor": "Run",
     "Python.rainclass_auth.executor": "Run",
     "RunOnceActivity.ShowReadmeOnStart": "true",
@@ -140,7 +145,7 @@
       <updated>1794989777934</updated>
       <workItem from="1795058782330" duration="93000" />
       <workItem from="1795058908497" duration="10000" />
-      <workItem from="1795058942559" duration="23383000" />
+      <workItem from="1795058942559" duration="43182000" />
     </task>
     <servers />
   </component>
@@ -159,7 +164,8 @@
     </option>
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
-    <SUITE FILE_PATH="coverage/cjRainClass$main.coverage" NAME="main 覆盖结果" MODIFIED="1795140051129" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/cjRainClass$main.coverage" NAME="main 覆盖结果" MODIFIED="1795161719813" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/cjRainClass$rainclass_auth.coverage" NAME="rainclass_auth 覆盖结果" MODIFIED="1795140047389" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/cjRainClass$lesson.coverage" NAME="lesson 覆盖结果" MODIFIED="1795161679461" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
   </component>
 </project>
