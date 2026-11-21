@@ -24,7 +24,7 @@ def client():
 
 def setup_admin(client: TestClient, password: str = "password123") -> str:
     response = client.post(
-        "/api/setup", json={"username": "admin", "password": password}
+        "/api/setup", json={"name": "管理员", "student_number": "admin", "password": password}
     )
     assert response.status_code == 200, response.text
     return client.get("/api/auth/me").json()["csrf_token"]

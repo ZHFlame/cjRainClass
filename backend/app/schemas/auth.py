@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 class SetupStatus(BaseModel):
@@ -10,27 +10,81 @@ class SetupStatus(BaseModel):
 
 
 class SetupRequest(BaseModel):
-    username: str = Field(default="admin", min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    student_number: str = Field(
+        min_length=1,
+        max_length=64,
+        validation_alias=AliasChoices("student_number", "username"),
+    )
     password: str = Field(min_length=8, max_length=128)
 
-    @field_validator("username")
+    @field_validator("name", "student_number")
     @classmethod
-    def _strip_username(cls, value: str) -> str:
+    def _strip_text(cls, value: str) -> str:
         value = value.strip()
         if not value:
-            raise ValueError("用户名不能为空")
+            raise ValueError("不能为空")
         return value
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=64)
+    student_number: str = Field(
+        min_length=1,
+        max_length=64,
+        validation_alias=AliasChoices("student_number", "username"),
+    )
     password: str = Field(min_length=1, max_length=128)
 
 
 class MeOut(BaseModel):
     id: int
-    username: str
+    name: str
+    student_number: str
+    role: str
     csrf_token: str
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    student_number: str
+    role: str
+    is_active: bool
+    last_login_at: datetime | None = None
+    created_at: datetime
+
+
+class UserCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    student_number: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("name", "student_number")
+    @classmethod
+    def _strip_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
+
+
+class UserUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    student_number: str | None = Field(default=None, min_length=1, max_length=64)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    is_active: bool | None = None
+
+    @field_validator("name", "student_number")
+    @classmethod
+    def _strip_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
 
 
 class ChangePasswordRequest(BaseModel):

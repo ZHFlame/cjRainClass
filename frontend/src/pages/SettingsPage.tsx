@@ -1,10 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
-import type { AppSettings } from "../types";
+import type { AppSettings, Me } from "../types";
 import { useToast } from "../components/Toast";
 import { ShieldIcon } from "../components/Icons";
 
-export function SettingsPage() {
+interface SettingsPageProps {
+  me: Me;
+}
+
+export function SettingsPage({ me }: SettingsPageProps) {
   const toast = useToast();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState("");
@@ -61,13 +65,36 @@ export function SettingsPage() {
         <div>
           <p className="eyebrow">Settings</p>
           <h1>设置</h1>
-          <p className="muted">查看运行参数并修改本应用的管理员密码。</p>
+          <p className="muted">查看账号与运行参数，并修改登录密码。</p>
         </div>
       </section>
 
       {error ? <div className="alert alert-danger">{error}</div> : null}
 
       <div className="settings-grid">
+        <section className="card settings-card">
+          <div className="card-head">
+            <h2>我的账号</h2>
+            <span className={`badge ${me.role === "admin" ? "badge-warning" : "badge-info"}`}>
+              {me.role === "admin" ? "管理员" : "普通用户"}
+            </span>
+          </div>
+          <dl className="settings-list">
+            <div>
+              <dt>姓名</dt>
+              <dd>{me.name}</dd>
+            </div>
+            <div>
+              <dt>学号 / 登录账号</dt>
+              <dd className="mono">{me.student_number}</dd>
+            </div>
+            <div>
+              <dt>角色</dt>
+              <dd>{me.role === "admin" ? "管理员" : "普通用户"}</dd>
+            </div>
+          </dl>
+        </section>
+
         <section className="card settings-card">
           <div className="card-head">
             <h2>运行参数</h2>
@@ -93,9 +120,9 @@ export function SettingsPage() {
           </dl>
         </section>
 
-        <section className="card settings-card">
+        <section className="card settings-card full">
           <div className="card-head">
-            <h2>修改管理员密码</h2>
+            <h2>修改登录密码</h2>
           </div>
           <form className="stack" onSubmit={handlePassword}>
             <label className="field">

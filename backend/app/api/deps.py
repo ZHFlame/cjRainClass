@@ -20,6 +20,15 @@ def get_current_user(
     if user is None:
         request.session.clear()
         raise HTTPException(status_code=401, detail="登录状态已失效")
+    if not user.is_active:
+        request.session.clear()
+        raise HTTPException(status_code=403, detail="账号已被停用，请联系管理员")
+    return user
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
     return user
 
 

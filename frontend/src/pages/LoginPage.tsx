@@ -7,7 +7,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onDone }: LoginPageProps) {
-  const [username, setUsername] = useState("admin");
+  const [studentNumber, setStudentNumber] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,10 @@ export function LoginPage({ onDone }: LoginPageProps) {
     setError("");
     setBusy(true);
     try {
-      const me = await api.post<Me>("/api/auth/login", { username, password });
+      const me = await api.post<Me>("/api/auth/login", {
+        student_number: studentNumber,
+        password,
+      });
       onDone(me);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "登录失败，请重试");
@@ -35,17 +38,18 @@ export function LoginPage({ onDone }: LoginPageProps) {
           <span className="brand-mark large">雨</span>
           <div>
             <h1>雨课堂签到台</h1>
-            <p>个人自托管 · 管理员登录</p>
+            <p>个人自托管 · 用户登录</p>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="stack">
           <label className="field">
-            <span>用户名</span>
+            <span>学号 / 账号</span>
             <input
               className="input"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              value={studentNumber}
+              onChange={(event) => setStudentNumber(event.target.value)}
+              placeholder="请输入学号"
               autoComplete="username"
               required
             />
@@ -70,7 +74,7 @@ export function LoginPage({ onDone }: LoginPageProps) {
         </form>
 
         <p className="muted small center">
-          这是本应用的管理员账号，不是雨课堂账号。雨课堂账号在登录后扫码添加。
+          本应用不开放注册。账号由管理员创建；登录后可在“账号”页扫码添加自己的雨课堂账号。
         </p>
       </div>
     </div>

@@ -1,7 +1,19 @@
 export interface Me {
   id: number;
-  username: string;
+  name: string;
+  student_number: string;
+  role: "admin" | "user";
   csrf_token: string;
+}
+
+export interface AdminUser {
+  id: number;
+  name: string;
+  student_number: string;
+  role: "admin" | "user";
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
 }
 
 export interface SetupStatus {

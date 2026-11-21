@@ -7,15 +7,18 @@ import {
   GridIcon,
   LogoutIcon,
   SettingsIcon,
+  ShieldIcon,
   UsersIcon,
 } from "./Icons";
 
-const NAV = [
+const BASE_NAV = [
   { to: "/", label: "仪表盘", icon: GridIcon, end: true },
   { to: "/accounts", label: "账号", icon: UsersIcon, end: false },
   { to: "/history", label: "历史", icon: ClockIcon, end: false },
   { to: "/settings", label: "设置", icon: SettingsIcon, end: false },
 ];
+
+const ADMIN_NAV = { to: "/users", label: "用户", icon: ShieldIcon, end: false };
 
 interface LayoutProps {
   me: Me;
@@ -25,6 +28,9 @@ interface LayoutProps {
 
 export function Layout({ me, onLogout, children }: LayoutProps) {
   const navigate = useNavigate();
+  const nav = me.role === "admin"
+    ? [...BASE_NAV.slice(0, 3), ADMIN_NAV, BASE_NAV[3]]
+    : BASE_NAV;
 
   async function handleLogout() {
     try {
@@ -49,7 +55,7 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
           </div>
 
           <nav className="nav">
-            {NAV.map((item) => {
+            {nav.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
@@ -66,10 +72,10 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
           </nav>
 
           <div className="user-area">
-            <span className="avatar" title={me.username}>
-              {me.username.slice(0, 1).toUpperCase()}
+            <span className="avatar" title={`${me.name}（${me.student_number}）`}>
+              {me.name.slice(0, 1).toUpperCase()}
             </span>
-            <span className="user-name">{me.username}</span>
+            <span className="user-name">{me.name}</span>
             <button className="icon-btn" onClick={handleLogout} title="退出登录" aria-label="退出登录">
               <LogoutIcon size={18} />
             </button>
@@ -80,7 +86,7 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
       <main className="page">{children}</main>
 
       <nav className="mobile-nav">
-        {NAV.map((item) => {
+        {nav.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink

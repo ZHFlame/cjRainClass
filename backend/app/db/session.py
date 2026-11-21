@@ -46,5 +46,7 @@ def get_db():
 def init_db() -> None:
     # 必须先导入模型，metadata 才完整。
     from app.db import models  # noqa: F401
+    from app.db.migrate import migrate_sqlite
 
     Base.metadata.create_all(bind=engine)
+    migrate_sqlite(engine)

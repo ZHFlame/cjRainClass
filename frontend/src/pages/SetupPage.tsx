@@ -8,7 +8,8 @@ interface SetupPageProps {
 }
 
 export function SetupPage({ onDone }: SetupPageProps) {
-  const [username, setUsername] = useState("admin");
+  const [name, setName] = useState("");
+  const [studentNumber, setStudentNumber] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -17,6 +18,10 @@ export function SetupPage({ onDone }: SetupPageProps) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    if (!name.trim() || !studentNumber.trim()) {
+      setError("姓名和学号不能为空");
+      return;
+    }
     if (password.length < 8) {
       setError("密码至少 8 位");
       return;
@@ -27,7 +32,11 @@ export function SetupPage({ onDone }: SetupPageProps) {
     }
     setBusy(true);
     try {
-      const me = await api.post<Me>("/api/setup", { username, password });
+      const me = await api.post<Me>("/api/setup", {
+        name: name.trim(),
+        student_number: studentNumber.trim(),
+        password,
+      });
       onDone(me);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "初始化失败，请重试");
@@ -51,22 +60,37 @@ export function SetupPage({ onDone }: SetupPageProps) {
 
         <div className="auth-intro">
           <ShieldIcon size={20} />
-          <p>这是首次启动。设置一个管理员密码，后续用它登录本应用。它只用于访问这个自托管站点，不是雨课堂密码。</p>
+          <p>
+            这是首次启动。创建一个管理员账号（姓名、学号/账号、密码），之后由管理员在“用户”页添加其他用户。
+            这不是雨课堂密码。
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="stack">
           <label className="field">
-            <span>管理员用户名</span>
+            <span>姓名</span>
             <input
               className="input"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="管理员姓名"
+              autoComplete="name"
+              required
+            />
+          </label>
+          <label className="field">
+            <span>学号 / 账号</span>
+            <input
+              className="input"
+              value={studentNumber}
+              onChange={(event) => setStudentNumber(event.target.value)}
+              placeholder="用于登录本应用的账号"
               autoComplete="username"
               required
             />
           </label>
           <label className="field">
-            <span>管理员密码</span>
+            <span>密码</span>
             <input
               className="input"
               type="password"

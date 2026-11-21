@@ -10,6 +10,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { UsersPage } from "./pages/UsersPage";
 
 interface BootState {
   loading: boolean;
@@ -71,6 +72,12 @@ function App() {
     setBoot((current) => ({ ...current, me: null }));
   }
 
+  async function refreshMe() {
+    const me = await api.get<Me>("/api/auth/me");
+    setCsrfToken(me.csrf_token);
+    setBoot({ loading: false, initialized: true, me });
+  }
+
   if (boot.loading) {
     return (
       <div className="boot-screen">
@@ -104,7 +111,13 @@ function App() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/history" element={<HistoryPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+            {boot.me.role === "admin" ? (
+              <Route
+                path="/users"
+                element={<UsersPage me={boot.me} onRefreshMe={refreshMe} />}
+              />
+            ) : null}
+            <Route path="/settings" element={<SettingsPage me={boot.me} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Layout>

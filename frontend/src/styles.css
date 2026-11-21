@@ -523,6 +523,20 @@ ul {
   border-color: #f1dcb2;
 }
 
+.alert-info {
+  color: #28407c;
+  background: var(--info-soft);
+  border-color: #cddcff;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.alert-info svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
 /* ---------- badges ---------- */
 
 .badge {
@@ -770,6 +784,102 @@ ul {
 
 .account-actions .btn {
   flex: 1;
+}
+
+/* ---------- users ---------- */
+
+.user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.user-card {
+  padding: 17px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.user-card.inactive {
+  opacity: 0.72;
+}
+
+.user-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.user-card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.user-card-title h3 {
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.user-card-title p {
+  font-size: 12.5px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.user-meta {
+  display: flex;
+  gap: 26px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.user-meta dt {
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.user-meta dd {
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+
+.user-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #344054;
+}
+
+.checkbox-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  padding-top: 4px;
+}
+
+.spinner.dark {
+  border-color: #f3c7c3;
+  border-top-color: var(--danger);
 }
 
 /* ---------- history ---------- */
