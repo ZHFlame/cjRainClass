@@ -98,12 +98,47 @@ class CheckinRecord(Base):
     attend_status: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     error_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_message: Mapped[str] = mapped_column(Text, default="")
+    # 课堂凭证：只保存 Fernet 密文，接口永不返回。
+    source: Mapped[int] = mapped_column(Integer, default=21)
+    bearer_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lesson_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    classroom_entered_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow
     )
 
     account: Mapped[Account] = relationship(back_populates="checkins")
+
+
+class ClassroomAnswer(Base):
+    __tablename__ = "classroom_answers"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id", "lesson_id", "problem_id", "attempt",
+            name="uq_answer_account_lesson_problem_attempt",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    lesson_id: Mapped[str] = mapped_column(String(128), index=True)
+    problem_id: Mapped[str] = mapped_column(String(128), index=True)
+    problem_type: Mapped[int] = mapped_column(Integer, default=0)
+    answer_json: Mapped[str] = mapped_column(Text, default="[]")
+    late: Mapped[bool] = mapped_column(Boolean, default=False)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    success: Mapped[bool] = mapped_column(Boolean, default=False)
+    response_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    response_message: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class AuditLog(Base):

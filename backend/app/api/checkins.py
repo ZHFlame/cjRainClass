@@ -15,6 +15,7 @@ from app.db.models import Account, CheckinRecord, User
 from app.db.session import get_db
 from app.schemas.auth import CheckinOut, CheckinRequest
 from app.services.accounts import AccountService
+from app.services.classroom import save_credentials
 from app.services.locks import account_lock
 from app.services.yuketang.errors import (
     CheckinError,
@@ -167,6 +168,11 @@ def create_checkin(
                 raise ykt_http_error(exc) from exc
 
             record.request_ok = True
+            record.source = lesson.source
+            bearer_token = getattr(lesson, "last_bearer_token", "")
+            lesson_token = getattr(lesson, "last_lesson_token", "")
+            if bearer_token and lesson_token:
+                save_credentials(record, cipher, bearer_token, lesson_token)
             _safe_persist(db, account, auth, cipher)
 
             attend: dict = {}

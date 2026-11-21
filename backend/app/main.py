@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.core.crypto import get_cipher
 from app.core.logging import configure_logging
 from app.db.session import init_db
+from app.services.classroom_rooms import ClassroomManager
 from app.services.inspector import CookieInspector
 from app.services.qr_login import QrLoginManager
 
@@ -26,9 +27,12 @@ async def lifespan(app: FastAPI):
     init_db()
     app.state.inspector = CookieInspector()
     app.state.inspector.start()
+    app.state.classroom_manager = ClassroomManager(app.state.settings)
+    await app.state.classroom_manager.start()
     log.info("应用启动，数据目录=%s", app.state.settings.data_dir)
     yield
     app.state.inspector.stop()
+    await app.state.classroom_manager.stop()
     app.state.qr_manager.shutdown()
     log.info("应用停止")
 

@@ -56,4 +56,26 @@ def migrate_sqlite(engine: Engine) -> None:
                 "ALTER TABLE accounts ADD COLUMN last_inspected_at DATETIME"
             )
 
+        checkin_columns = {
+            row[1]
+            for row in conn.exec_driver_sql("PRAGMA table_info(checkin_records)")
+        }
+        if checkin_columns:
+            if "source" not in checkin_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE checkin_records ADD COLUMN source INTEGER NOT NULL DEFAULT 21"
+                )
+            if "bearer_token_enc" not in checkin_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE checkin_records ADD COLUMN bearer_token_enc TEXT"
+                )
+            if "lesson_token_enc" not in checkin_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE checkin_records ADD COLUMN lesson_token_enc TEXT"
+                )
+            if "classroom_entered_at" not in checkin_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE checkin_records ADD COLUMN classroom_entered_at DATETIME"
+                )
+
     log.info("数据库字段迁移完成")

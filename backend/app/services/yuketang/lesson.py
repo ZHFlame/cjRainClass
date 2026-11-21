@@ -33,6 +33,9 @@ class Lesson:
         self.auth = auth
         self.client = auth.client
         self.source = source
+        # checkin 响应里随 set-auth 头返回，供课堂页使用；不写入日志。
+        self.last_bearer_token = ""
+        self.last_lesson_token = ""
 
     def list_on_lessons(self) -> list[dict[str, Any]]:
         response = self.client.get("/api/v3/classroom/on-lesson")
@@ -73,9 +76,85 @@ class Lesson:
             log.warning("签到失败: lessonId=%s %s", lesson_id, error)
             raise error
 
-        if not data.get("data"):
+        payload = data.get("data") or {}
+        self.last_bearer_token = (
+            response.headers.get("set-auth")
+            or response.headers.get("Set-Auth")
+            or ""
+        )
+        self.last_lesson_token = str(payload.get("lessonToken") or "")
+        if not payload:
             log.warning("签到接口返回 code=0 但 data 为空: lessonId=%s", lesson_id)
+        return payload
+
+    @staticmethod
+    def _bearer_headers(bearer_token: str) -> dict[str, str]:
+        if not bearer_token:
+            raise CheckinError(-1, "缺少课堂凭证")
+        return {"Authorization": f"Bearer {bearer_token}"}
+
+    def fetch_presentation(
+        self, presentation_id: str, bearer_token: str
+    ) -> dict[str, Any]:
+        response = self.client.get(
+            "/api/v3/lesson/presentation/fetch",
+            params={"presentation_id": str(presentation_id)},
+            headers=self._bearer_headers(bearer_token),
+        )
+        data = _payload(response)
+        if not data:
+            raise CheckinError(-1, "PPT 接口返回非 JSON", status=response.status_code)
+        code = _code_of(data)
+        if response.status_code >= 400 or code not in (0, None):
+            raise CheckinError(
+                code if code is not None else response.status_code,
+                _msg_of(data),
+                status=response.status_code,
+            )
         return data.get("data") or {}
+
+    def submit_answer(
+        self,
+        bearer_token: str,
+        *,
+        problem_id: str,
+        problem_type: int,
+        result: Any,
+        late: bool,
+        dt: int | None,
+    ) -> dict[str, Any]:
+        now_ms = int(time.time() * 1000)
+        problem = {
+            "problemId": str(problem_id),
+            "dt": int(dt or now_ms) if late else now_ms,
+            "problemType": int(problem_type),
+            "result": result,
+        }
+        if late:
+            problem["retry_times"] = None
+            response = self.client.post(
+                "/api/v3/lesson/problem/retry",
+                json={"problems": [problem]},
+                headers=self._bearer_headers(bearer_token),
+            )
+        else:
+            response = self.client.post(
+                "/api/v3/lesson/problem/answer",
+                json=problem,
+                headers=self._bearer_headers(bearer_token),
+            )
+
+        data = _payload(response)
+        if not data:
+            raise CheckinError(-1, "答题接口返回非 JSON", status=response.status_code)
+        code = _code_of(data)
+        if response.status_code >= 400 or code != 0:
+            raise CheckinError(
+                code if code is not None else response.status_code,
+                _msg_of(data),
+                status=response.status_code,
+            )
+        return data
 
     def attend_state(self, classroom_id: Any, lesson_id: Any) -> dict[str, Any]:
         """回读学习记录里的 attend_status；签到接口 code=0 不等于考勤计入。"""

@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     session_max_age: int = 7 * 24 * 3600
     upstream_base_url: str = "https://changjiang.yuketang.cn"
+    # 留空时从 upstream_base_url 推导为 wss://<host>/wsapp/
+    upstream_ws_url: str = ""
+    classroom_idle_seconds: int = 1800
+    classroom_ws_proxy: bool = True
     checkin_source: int = 21
     dynamic_checkin_source: int = 46
     request_timeout: float = 45.0

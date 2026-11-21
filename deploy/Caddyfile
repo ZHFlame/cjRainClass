@@ -15,7 +15,9 @@
 		-Server
 	}
 
-	reverse_proxy app:8000
+	reverse_proxy app:8000 {
+		flush_interval -1
+	}
 
 	log {
 		output stdout

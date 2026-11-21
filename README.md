@@ -14,6 +14,7 @@
 - 支持**重新回读考勤**，不会重复提交签到；仪表盘每 30 秒自动刷新进行中课堂。
 - 签到默认 `source=21`；遇到动态二维码错误时弹窗确认，确认后用 `source=46` 重试。
 - 签到历史、账号会话校验、登录密码修改。
+- **课堂页**：进入课堂时自动签到并获取课堂凭证；在线查看 PPT、导出 PDF；通过 SSE + 轮询同步课堂状态；支持单选/多选/判断/填空/简答，倒计时结束后可在课堂结束前补交。
 - PWA：可安装到桌面，支持离线应用外壳和移动端底部弹层。
 - 深色模式：跟随系统 / 浅色 / 深色，切换后持久化。
 - 账号 Cookie 每日巡检；失效时写入站内通知，并可通过 Web Push 推送到手机。
@@ -22,7 +23,7 @@
 
 ## 技术栈
 
-- 后端：FastAPI、SQLAlchemy 2、SQLite（WAL）、Pydantic v2、httpx、Argon2id、Fernet。
+- 后端：FastAPI、SQLAlchemy 2、SQLite（WAL）、Pydantic v2、httpx、websockets、Pillow、Argon2id、Fernet。
 - 前端：React 18、TypeScript、Vite、React Router。
 - 测试：pytest + `httpx.MockTransport`（离线，不访问真实雨课堂）。
 
@@ -212,6 +213,9 @@ docker compose start app
 | `YKT_CHECKIN_SOURCE` | `21` | 普通签到来源，默认 21 |
 | `YKT_DYNAMIC_CHECKIN_SOURCE` | `46` | 动态二维码确认后的签到来源 |
 | `YKT_REQUEST_TIMEOUT` | `45` | 上游请求超时秒数 |
+| `YKT_UPSTREAM_WS_URL` | 自动推导 | 雨课堂课堂 WebSocket 地址，通常无需修改 |
+| `YKT_CLASSROOM_WS_PROXY` | `true` | 课堂 WebSocket 是否跟随系统代理；本机 Mock 可设为 `false` |
+| `YKT_CLASSROOM_IDLE_SECONDS` | `1800` | 课堂页无访问后关闭上游连接的时间 |
 | `YKT_LOG_LEVEL` | `INFO` | `DEBUG` 会记录脱敏后的上游响应体 |
 | `YKT_FRONTEND_DIST` | 项目根 `frontend/dist` | 前端构建产物目录 |
 | `YKT_INSPECT_ENABLED` | `true` | 是否开启每日账号巡检 |
@@ -251,6 +255,12 @@ YKT_DATA_DIR=$(mktemp -d) ../.venv-backend/bin/python -m pytest
 | POST | `/api/accounts/{id}/verify` | 校验账号会话 |
 | DELETE | `/api/accounts/{id}` | 删除账号 |
 | GET | `/api/accounts/{id}/lessons` | 当前进行中的课堂 |
+| POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom` | 进入课堂；必要时自动签到并保存课堂凭证 |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/state` | 课堂状态轮询快照 |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/events` | 课堂状态 SSE 推送 |
+| POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom/answers` | 提交答案；超时自动走补交接口 |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/slides/{index}/image` | PPT 图片代理 |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/export.pdf` | 导出课堂 PPT 为 PDF |
 | POST | `/api/checkins` | 单课堂签到 |
 | POST | `/api/checkins/{id}/refresh` | 只重新回读考勤，不重复签到 |
 | GET | `/api/checkins` | 签到历史 |
@@ -313,6 +323,9 @@ data/             # 运行数据（自动生成，已忽略）
 
 - 默认关闭公开注册，管理员创建用户；适合个人自托管。
 - 二维码由雨课堂服务端下发，本应用不接触微信密码；扫码成功后 Cookie 加密落库。
+- 课堂 bearer token 和 lessonToken 同样使用 Fernet 加密保存，不返回给浏览器；PPT 图片通过后端白名单代理加载。
+- 课堂房间和扫码会话都在进程内维护，应用必须保持单 worker；不要横向扩容多个 app 副本。
+- 答题不会自动填充或批量提交；倒计时结束后的补交仍由用户手动确认，课堂结束后停止补交。
 - 不提供定时自动签到、批量签到、动态码抓取或位置签到。
 - 自动刷新只刷新进行中课堂列表，不会自动提交签到。
 - 签到默认先使用 `source=21`；遇到动态二维码错误时，前端会弹窗确认，确认后用 `source=46` 重试。若上游改协议，按错误提示排查。
