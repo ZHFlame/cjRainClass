@@ -13,6 +13,10 @@
         : theme;
     document.documentElement.dataset.theme = resolved;
     document.documentElement.style.colorScheme = resolved;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", resolved === "dark" ? "#090d15" : "#2456e6");
+    }
   } catch (error) {
     document.documentElement.dataset.theme = "light";
   }
