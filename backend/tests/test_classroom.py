@@ -190,6 +190,9 @@ def test_room_unlock_deadline_extend_and_submit() -> None:
 
     room.mark_submitted("q1", late=True, success=True)
     assert room.snapshot()["active_problem"]["submitted"]["late"] is True
+    assert room.problem_for_answer("q1")["problemId"] == "q1"
+    assert room.snapshot()["unlocked_problems"][0]["problemId"] == "q1"
+    assert room.problem_for_answer("missing") is None
 
 
 def test_credentials_are_encrypted_roundtrip(client) -> None:

@@ -264,6 +264,19 @@ class ClassroomRoom:
             limit=problem.get("limit"),
             dt=problem.get("dt"),
         )
+        self._merge_timeline(
+            [
+                {
+                    "type": "problem",
+                    "title": "题目发布",
+                    "dt": as_timestamp_ms(problem.get("dt")),
+                    "si": self._slide_index or None,
+                    "limit": problem.get("limit"),
+                    "prob": str(problem_id),
+                    "pres": self._presentation_id or None,
+                }
+            ]
+        )
         self._bump()
 
     def _handle_extend(self, data: dict[str, Any]) -> None:
@@ -466,6 +479,20 @@ class ClassroomRoom:
             except asyncio.QueueFull:
                 pass
 
+    def problem_for_answer(self, problem_id: str) -> dict[str, Any] | None:
+        meta = self._unlocked.get(str(problem_id))
+        if meta is None:
+            return None
+        return self._build_active_problem(meta)
+
+    def unlocked_problems(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        for problem_id in self._unlocked:
+            active = self.problem_for_answer(problem_id)
+            if active is not None:
+                result.append(active)
+        return result
+
     def snapshot(self) -> dict[str, Any]:
         base = (
             f"/api/accounts/{self.credentials.account_id}"
@@ -508,6 +535,7 @@ class ClassroomRoom:
             "total_slides": len(self._slides),
             "slides": slides,
             "active_problem": active,
+            "unlocked_problems": self.unlocked_problems(),
             "timeline": self._timeline[-100:],
             "server_time_ms": _now_ms(),
             "updated_at": datetime.now(UTC).isoformat(),

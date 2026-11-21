@@ -69,6 +69,7 @@ export function ClassroomPage() {
   const [exporting, setExporting] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [focusedProblemId, setFocusedProblemId] = useState<string | null>(null);
 
   const followRef = useRef(true);
   const snapshotRef = useRef<ClassroomSnapshot | null>(null);
@@ -254,7 +255,11 @@ export function ClassroomPage() {
 
   const slides = snapshot?.slides ?? [];
   const currentSlide = slides.find((slide) => slide.index === viewIndex) ?? slides[0] ?? null;
-  const active = snapshot?.active_problem ?? null;
+  const unlockedProblems = snapshot?.unlocked_problems ?? [];
+  const focusedProblem = focusedProblemId
+    ? unlockedProblems.find((problem) => problem.problemId === focusedProblemId) ?? null
+    : null;
+  const active = focusedProblem ?? snapshot?.active_problem ?? null;
   const remainingMs = active?.deadline_ms
     ? Math.max(0, active.deadline_ms - (now + serverOffsetRef.current))
     : null;
@@ -266,6 +271,12 @@ export function ClassroomPage() {
   useEffect(() => {
     setImageError(false);
   }, [currentSlide?.image_url]);
+
+  useEffect(() => {
+    if (focusedProblemId && !unlockedProblems.some((problem) => problem.problemId === focusedProblemId)) {
+      setFocusedProblemId(null);
+    }
+  }, [focusedProblemId, unlockedProblems]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -585,12 +596,22 @@ export function ClassroomPage() {
                   {active ? `${typeLabel(active.problemType)} · ${active.score > 0 ? `${active.score} 分` : "进行中"}` : "等待老师发布"}
                 </p>
               </div>
-              {active && remainingMs !== null ? (
-                <span className={`countdown${isLate ? " late" : ""}`}>
-                  <TimerIcon size={15} />
-                  {isLate ? "已超时" : formatCountdown(remainingMs)}
-                </span>
-              ) : null}
+              <div className="problem-head-actions">
+                {focusedProblemId && snapshot?.active_problem && focusedProblemId !== snapshot.active_problem.problemId ? (
+                  <button
+                    className="btn btn-ghost btn-small"
+                    onClick={() => setFocusedProblemId(null)}
+                  >
+                    返回当前题
+                  </button>
+                ) : null}
+                {active && remainingMs !== null ? (
+                  <span className={`countdown${isLate ? " late" : ""}`}>
+                    <TimerIcon size={15} />
+                    {isLate ? "已超时" : formatCountdown(remainingMs)}
+                  </span>
+                ) : null}
+              </div>
             </div>
 
             {!active ? (
@@ -705,6 +726,7 @@ export function ClassroomPage() {
                   key={`${event.dt}-${event.type}-${index}`}
                   className={`timeline-item${event.si ? " clickable" : ""}`}
                   onClick={() => {
+                    if (event.problemId) setFocusedProblemId(event.problemId);
                     if (event.si) {
                       setFollowing(false);
                       setViewIndex(event.si);

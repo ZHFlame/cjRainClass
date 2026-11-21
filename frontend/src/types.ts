@@ -182,6 +182,7 @@ export interface ClassroomSnapshot {
   total_slides: number;
   slides: ClassroomSlide[];
   active_problem: ClassroomProblem | null;
+  unlocked_problems: ClassroomProblem[];
   timeline: ClassroomEvent[];
   submitted: Record<string, { late: boolean; success: boolean; at: string; attempt: number }>;
   server_time_ms: number;

@@ -468,16 +468,14 @@ async def submit_classroom_answer(
             detail=_detail("CLASSROOM_ENDED", "课堂已结束，不能提交答案"),
         )
     active = snapshot.get("active_problem")
-    if not active:
-        raise HTTPException(
-            status_code=409,
-            detail=_detail("NO_ACTIVE_PROBLEM", "当前没有可作答的题目"),
-        )
-    if str(active.get("problemId")) != str(payload.problem_id):
-        raise HTTPException(
-            status_code=409,
-            detail=_detail("PROBLEM_CHANGED", "题目已变化，请刷新后重试"),
-        )
+    if not active or str(active.get("problemId")) != str(payload.problem_id):
+        # 允许从课堂时间线回到已经发布的题目继续作答。
+        active = room.problem_for_answer(payload.problem_id)
+        if not active:
+            raise HTTPException(
+                status_code=409,
+                detail=_detail("NO_ACTIVE_PROBLEM", "当前没有可作答的题目"),
+            )
     result = _normalize_result(payload, active)
     deadline_ms = active.get("deadline_ms")
     late = bool(deadline_ms and int(time.time() * 1000) > int(deadline_ms))

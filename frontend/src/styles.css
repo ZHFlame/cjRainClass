@@ -2034,6 +2034,14 @@ ul {
   margin-top: 4px;
 }
 
+.problem-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
 .problem-content {
   padding: 18px;
   display: flex;
