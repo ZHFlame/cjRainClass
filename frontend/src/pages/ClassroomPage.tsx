@@ -674,7 +674,15 @@ export function ClassroomPage() {
                   disabled={busy || snapshot?.lesson_finished}
                 >
                   {busy ? <span className="spinner small" /> : null}
-                  {busy ? "提交中…" : isLate ? "超时补交" : active.submitted ? "再次提交" : "提交答案"}
+                  {busy
+                    ? "提交中…"
+                    : isLate
+                      ? active.submitted
+                        ? "再次补交"
+                        : "超时补交"
+                      : active.submitted
+                        ? "再次提交"
+                        : "提交答案"}
                 </button>
               </div>
             )}
