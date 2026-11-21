@@ -5,9 +5,11 @@ from types import SimpleNamespace
 
 import httpx
 
+from app.api.classrooms import _normalize_result
 from app.core.crypto import get_cipher
 from app.db.models import Account, CheckinRecord
 from app.db.session import SessionLocal
+from app.schemas.classroom import ClassroomAnswerRequest
 from app.services.classroom import load_credentials, save_credentials
 from app.services.classroom_rooms import ClassroomRoom, RoomCredentials
 from app.services.yuketang.classroom import normalize_presentation, sanitize_problem
@@ -215,3 +217,23 @@ def test_credentials_are_encrypted_roundtrip(client) -> None:
         assert "bearer" not in (record.bearer_token_enc or "")
         assert load_credentials(record, cipher) == ("bearer", "lesson")
         db.commit()
+
+
+def test_normalize_answer_for_fill_and_short_answer() -> None:
+    fill_active = {
+        "problemType": 4,
+        "options": [],
+        "blanks": [{"num": 1}, {"num": 2}],
+    }
+    fill = _normalize_result(
+        ClassroomAnswerRequest(problem_id="p1", problem_type=4, result="hello"),
+        fill_active,
+    )
+    assert fill == ["hello", ""]
+
+    short_active = {"problemType": 5, "options": [], "blanks": []}
+    short = _normalize_result(
+        ClassroomAnswerRequest(problem_id="p2", problem_type=5, result=" 答案 "),
+        short_active,
+    )
+    assert short == " 答案 "
