@@ -30,6 +30,39 @@
 
 要求：Python 3.13+、Node.js 20+。
 
+### 0. 一键调试（推荐）
+
+```bash
+./debug.sh
+```
+
+脚本会自动检查 Python/Node、创建 `.venv-backend`、安装缺失依赖、启动后端
+<http://127.0.0.1:8000> 和前端 <http://127.0.0.1:5173>，等健康检查通过后打开浏览器。
+按 `Ctrl+C` 会同时停止两个进程。
+
+```bash
+./debug.sh --test      # 后端 ruff + pytest，前端类型检查 + 构建
+./debug.sh --backend   # 只启动后端
+./debug.sh --frontend  # 只启动前端（后端需已运行）
+./debug.sh --no-open   # 不自动打开浏览器
+./debug.sh --no-install  # 跳过依赖安装检查
+```
+
+调试日志写入 `.debug/backend.log` 和 `.debug/frontend.log`。调试模式默认使用
+`YKT_LOG_LEVEL=DEBUG`，并关闭每日巡检，避免启动后自动访问真实雨课堂。需要测试巡检时：
+
+```bash
+YKT_INSPECT_ENABLED=true ./debug.sh
+```
+
+端口冲突时可换端口（Vite 代理会自动指向新的后端端口）：
+
+```bash
+BACKEND_PORT=8010 FRONTEND_PORT=5180 ./debug.sh
+```
+
+也可以使用 `make debug` 和 `make check`。
+
 ### 1. 后端
 
 ```bash

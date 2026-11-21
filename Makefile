@@ -1,4 +1,4 @@
-.PHONY: install-backend install-frontend backend frontend build test docker-up docker-down docker-logs docker-ps backup
+.PHONY: install-backend install-frontend backend frontend build test debug check docker-up docker-down docker-logs docker-ps backup
 
 install-backend:
 	python3 -m venv .venv-backend
@@ -18,6 +18,12 @@ build:
 
 test:
 	cd backend && YKT_DATA_DIR=$$(mktemp -d) ../.venv-backend/bin/python -m pytest
+
+debug:
+	./debug.sh
+
+check:
+	./debug.sh --test
 
 docker-up:
 	docker compose up -d --build
