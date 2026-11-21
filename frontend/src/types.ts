@@ -28,6 +28,7 @@ export interface Account {
   school: string | null;
   status: "active" | "expired" | string;
   last_verified_at: string | null;
+  last_inspected_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -91,4 +92,25 @@ export interface ApiDetail {
   message?: string;
   ykt_code?: number | null;
   hint?: string;
+}
+
+
+export interface AppNotification {
+  id: number;
+  type: string;
+  title: string;
+  body: string;
+  url: string;
+  related_account_id: number | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationsResponse {
+  items: AppNotification[];
+  unread_count: number;
+}
+
+export interface PushPublicKey {
+  public_key: string;
 }

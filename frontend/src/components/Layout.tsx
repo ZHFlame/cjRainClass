@@ -11,6 +11,9 @@ import {
   UsersIcon,
 } from "./Icons";
 import { useOnlineStatus } from "../lib/pwa";
+import { detachPush } from "../lib/push";
+import { NotificationBell } from "./NotificationBell";
+import { ThemeToggle } from "./ThemeToggle";
 
 const BASE_NAV = [
   { to: "/", label: "仪表盘", icon: GridIcon, end: true },
@@ -35,6 +38,7 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
     : BASE_NAV;
 
   async function handleLogout() {
+    await detachPush();
     try {
       await api.post("/api/auth/logout");
     } catch {
@@ -79,6 +83,8 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
           </nav>
 
           <div className="user-area">
+            <ThemeToggle />
+            <NotificationBell />
             <span className="avatar" title={`${me.name}（${me.student_number}）`}>
               {me.name.slice(0, 1).toUpperCase()}
             </span>

@@ -14,6 +14,8 @@
 - 支持**重新回读考勤**，不会重复提交签到；仪表盘每 30 秒自动刷新进行中课堂。
 - 签到历史、账号会话校验、登录密码修改。
 - PWA：可安装到桌面，支持离线应用外壳和移动端底部弹层。
+- 深色模式：跟随系统 / 浅色 / 深色，切换后持久化。
+- 账号 Cookie 每日巡检；失效时写入站内通知，并可通过 Web Push 推送到手机。
 - 管理员的用户管理：创建、编辑姓名/学号、重置密码、停用/启用、删除。
 - 默认只监听 `127.0.0.1`，适合本机或可信内网使用。
 
@@ -131,7 +133,7 @@ docker compose up -d --build
 # 或 make backup
 ```
 
-备份文件在 `backups/`，包含 SQLite、`encryption.key`、`secret.key` 和日志。**备份包含密钥，请妥善保管。**
+备份文件在 `backups/`，包含 SQLite、`encryption.key`、`secret.key`、`vapid_private.pem` 和日志。**备份包含密钥，请妥善保管。**
 
 恢复：
 
@@ -177,6 +179,11 @@ docker compose start app
 | `YKT_REQUEST_TIMEOUT` | `45` | 上游请求超时秒数 |
 | `YKT_LOG_LEVEL` | `INFO` | `DEBUG` 会记录脱敏后的上游响应体 |
 | `YKT_FRONTEND_DIST` | 项目根 `frontend/dist` | 前端构建产物目录 |
+| `YKT_INSPECT_ENABLED` | `true` | 是否开启每日账号巡检 |
+| `YKT_INSPECT_INTERVAL_HOURS` | `24` | 巡检周期（小时） |
+| `YKT_INSPECT_INITIAL_DELAY_SECONDS` | `60` | 启动后首次巡检延迟 |
+| `YKT_PUSH_ENABLED` | `true` | 是否发送 Web Push |
+| `YKT_PUSH_SUBJECT` | `mailto:admin@example.com` | VAPID 联系地址 |
 
 密钥会自动生成到 `data/secret.key` 和 `data/encryption.key`，权限为 `0600`。**不要提交 `data/` 目录，也不要更换 `encryption.key`，否则已保存的账号 Cookie 无法解密。**
 
@@ -212,6 +219,13 @@ YKT_DATA_DIR=$(mktemp -d) ../.venv-backend/bin/python -m pytest
 | POST | `/api/checkins` | 单课堂签到 |
 | POST | `/api/checkins/{id}/refresh` | 只重新回读考勤，不重复签到 |
 | GET | `/api/checkins` | 签到历史 |
+| GET | `/api/notifications` | 站内通知列表与未读数 |
+| POST | `/api/notifications/{id}/read` | 标记单条通知已读 |
+| POST | `/api/notifications/read-all` | 全部标记已读 |
+| GET | `/api/push/public-key` | 获取 VAPID 公钥 |
+| POST | `/api/push/subscribe` | 保存浏览器推送订阅 |
+| POST | `/api/push/unsubscribe` | 删除推送订阅 |
+| POST | `/api/push/test` | 发送测试推送 |
 | GET | `/api/settings` | 运行参数 |
 
 所有修改类请求都需要 `X-CSRF-Token` 请求头（值来自 `/api/auth/me`）。
@@ -252,9 +266,13 @@ data/             # 运行数据（自动生成，已忽略）
 
 - 生产构建会把 `frontend/public/manifest.webmanifest`、图标和 `sw.js` 复制到 `frontend/dist`，由 FastAPI 一起托管。
 - 在 Chrome/Edge 中访问 HTTPS 地址后，可通过“设置 → 安装到桌面”或浏览器菜单安装；iPhone 用 Safari 分享菜单 → “添加到主屏幕”。
+- 在“设置 → 推送通知”开启 Web Push；账号 Cookie 失效时会收到系统通知，点击通知会打开对应页面。
+- iPhone 的 Web Push 需要先把应用安装到主屏幕，并使用 iOS 16.4+；权限被拒绝后需要在系统/浏览器设置里重新允许。
 - Service Worker 只缓存应用外壳和静态资源，**不缓存 `/api` 请求**；离线时会显示应用外壳，签到和刷新不可用。
+- 深色模式可在顶栏一键切换，也可在“设置 → 外观”选择跟随系统/浅色/深色。
 - 本机 `127.0.0.1` 属于安全上下文，可以测试 PWA；局域网 IP 的纯 HTTP 地址通常不能安装，需要 HTTPS。
 - 新增静态资源或修改 `sw.js` 后，浏览器会在下次访问时更新 Service Worker。
+- 移动端使用底部弹层、安全区适配、44px 左右触控目标和 16px 输入字号，避免 iOS 自动放大。
 
 ## 安全与限制
 

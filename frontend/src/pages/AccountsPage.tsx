@@ -133,6 +133,10 @@ export function AccountsPage() {
                   <dt>上次校验</dt>
                   <dd>{formatDateTime(account.last_verified_at)}</dd>
                 </div>
+                <div>
+                  <dt>上次巡检</dt>
+                  <dd>{formatDateTime(account.last_inspected_at)}</dd>
+                </div>
               </dl>
 
               <div className="account-actions">

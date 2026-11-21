@@ -4,6 +4,14 @@ import type { AppSettings, Me } from "../types";
 import { useToast } from "../components/Toast";
 import { ShieldIcon } from "../components/Icons";
 import { useInstallPrompt } from "../lib/pwa";
+import { useTheme, type Theme } from "../lib/theme";
+import {
+  disablePush,
+  enablePush,
+  getPushState,
+  isPushSupported,
+  sendTestPush,
+} from "../lib/push";
 
 interface SettingsPageProps {
   me: Me;
@@ -12,6 +20,67 @@ interface SettingsPageProps {
 export function SettingsPage({ me }: SettingsPageProps) {
   const toast = useToast();
   const { canInstall, installed, install } = useInstallPrompt();
+  const { theme, resolved, setTheme } = useTheme();
+  const [pushState, setPushState] = useState({
+    supported: false,
+    permission: "default" as NotificationPermission,
+    subscribed: false,
+  });
+  const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isPushSupported()) return;
+    getPushState().then((state) => {
+      if (!cancelled) setPushState(state);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function refreshPushState() {
+    setPushState(await getPushState());
+  }
+
+  async function handleEnablePush() {
+    setPushBusy(true);
+    try {
+      await enablePush();
+      await refreshPushState();
+      toast("推送已开启", "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "开启推送失败", "error");
+      await refreshPushState();
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleDisablePush() {
+    setPushBusy(true);
+    try {
+      await disablePush();
+      await refreshPushState();
+      toast("推送已关闭", "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "关闭推送失败", "error");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleTestPush() {
+    setPushBusy(true);
+    try {
+      const sent = await sendTestPush();
+      toast(`测试通知已发送（${sent} 个订阅）`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "发送测试通知失败", "error");
+    } finally {
+      setPushBusy(false);
+    }
+  }
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState("");
   const [oldPassword, setOldPassword] = useState("");
@@ -124,6 +193,30 @@ export function SettingsPage({ me }: SettingsPageProps) {
 
         <section className="card settings-card full">
           <div className="card-head">
+            <h2>外观</h2>
+            <span className="badge badge-info">
+              {theme === "system" ? `跟随系统（${resolved === "dark" ? "深色" : "浅色"}）` : resolved === "dark" ? "深色" : "浅色"}
+            </span>
+          </div>
+          <div className="theme-options">
+            {([
+              ["system", "跟随系统"],
+              ["light", "浅色"],
+              ["dark", "深色"],
+            ] as [Theme, string][]).map(([value, label]) => (
+              <button
+                key={value}
+                className={`theme-option${theme === value ? " active" : ""}`}
+                onClick={() => setTheme(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="card settings-card full">
+          <div className="card-head">
             <h2>安装到桌面</h2>
             <span className={`badge ${installed ? "badge-success" : "badge-info"}`}>
               {installed ? "已安装" : "PWA"}
@@ -145,6 +238,42 @@ export function SettingsPage({ me }: SettingsPageProps) {
               在浏览器菜单中选择“添加到主屏幕 / 安装应用”。iPhone 请使用 Safari 的分享菜单 → “添加到主屏幕”。
               需要 HTTPS（本机 127.0.0.1 也可以）。
             </p>
+          )}
+        </section>
+
+        <section className="card settings-card full">
+          <div className="card-head">
+            <h2>推送通知</h2>
+            <span className={`badge ${pushState.subscribed ? "badge-success" : "badge-muted"}`}>
+              {pushState.subscribed ? "已开启" : "未开启"}
+            </span>
+          </div>
+          {!pushState.supported ? (
+            <p className="muted small">当前浏览器不支持 Web Push。请使用 Chrome/Edge 或已安装到桌面的 iPhone Safari。</p>
+          ) : pushState.permission === "denied" ? (
+            <p className="muted small">通知权限已被拒绝，请在浏览器站点设置中允许通知后刷新页面。</p>
+          ) : (
+            <div className="push-row">
+              <p className="muted small">
+                开启后，账号 Cookie 每日巡检发现失效时会推送提醒。需要 HTTPS；iPhone 需要先把应用安装到主屏幕。
+              </p>
+              <div className="push-actions">
+                {pushState.subscribed ? (
+                  <>
+                    <button className="btn btn-ghost" onClick={handleTestPush} disabled={pushBusy}>
+                      发送测试通知
+                    </button>
+                    <button className="btn btn-danger-ghost" onClick={handleDisablePush} disabled={pushBusy}>
+                      关闭推送
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn btn-primary" onClick={handleEnablePush} disabled={pushBusy}>
+                    {pushBusy ? "正在开启…" : "开启推送"}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </section>
 
