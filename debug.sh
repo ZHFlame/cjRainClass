@@ -162,7 +162,7 @@ prepare_python() {
     || die "现有 .venv-backend 的 Python 低于 3.13，请删除后重试。"
 
   if [[ "$INSTALL_DEPS" -eq 1 ]]; then
-    if ! "$VENV/bin/python" -c 'import fastapi, uvicorn, pytest' >/dev/null 2>&1 \
+    if ! "$VENV/bin/python" -c 'import fastapi, uvicorn, pytest, websockets, PIL' >/dev/null 2>&1 \
       || ! "$VENV/bin/python" -m ruff --version >/dev/null 2>&1; then
       info "安装后端依赖（backend[dev]）…"
       "$VENV/bin/python" -m pip install -e "backend[dev]"
