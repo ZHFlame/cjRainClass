@@ -10,6 +10,7 @@ import {
   ShieldIcon,
   UsersIcon,
 } from "./Icons";
+import { useOnlineStatus } from "../lib/pwa";
 
 const BASE_NAV = [
   { to: "/", label: "仪表盘", icon: GridIcon, end: true },
@@ -28,6 +29,7 @@ interface LayoutProps {
 
 export function Layout({ me, onLogout, children }: LayoutProps) {
   const navigate = useNavigate();
+  const online = useOnlineStatus();
   const nav = me.role === "admin"
     ? [...BASE_NAV.slice(0, 3), ADMIN_NAV, BASE_NAV[3]]
     : BASE_NAV;
@@ -44,6 +46,11 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
 
   return (
     <div className="app-shell">
+      {!online ? (
+        <div className="offline-banner">
+          当前处于离线状态，课堂刷新和签到暂不可用
+        </div>
+      ) : null}
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
