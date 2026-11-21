@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
@@ -145,6 +146,8 @@ class CheckinRequest(BaseModel):
     lesson_id: str = Field(min_length=1, max_length=128)
     course_name: str = Field(default="", max_length=255)
     classroom_name: str = Field(default="", max_length=255)
+    # 21=普通入口，46=动态二维码确认后的入口
+    source: Literal[21, 46] = 21
 
 
 class CheckinOut(BaseModel):

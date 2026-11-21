@@ -58,7 +58,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     session_max_age: int = 7 * 24 * 3600
     upstream_base_url: str = "https://changjiang.yuketang.cn"
-    checkin_source: int = 46
+    checkin_source: int = 21
+    dynamic_checkin_source: int = 46
     request_timeout: float = 45.0
     qr_ttl_seconds: int = 180
     log_level: str = "INFO"

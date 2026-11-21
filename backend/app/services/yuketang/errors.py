@@ -33,8 +33,8 @@ ERROR_CODES: dict[int, tuple[str, str, str]] = {
     50033: ("QR_CODE_NOT_FOUND", "二维码无法识别", "重新获取最新二维码"),
     50070: (
         "DYNAMIC_QR_CHECK_IN_REFUSED",
-        "签到入口被拒绝",
-        "确认签到 source 为 46；若仍失败，到雨课堂核对课堂状态",
+        "该课堂可能要求动态二维码签到",
+        "先使用 source=21；如果被拒，确认后可改用 source=46 重试",
     ),
     51201: ("QR_CODE_MALFORMED", "动态二维码不合规范", "获取完整二维码"),
     51202: (
@@ -97,3 +97,18 @@ class CheckinError(RuntimeError):
         if self.hint:
             text += f"（建议：{self.hint}）"
         super().__init__(text)
+
+
+# 触发“动态二维码确认”的错误：50070 是普通入口被拒，51201/51202 与动态码
+# 本身有关；再兼容上游 message 里直接带 DYNAMIC_QR / 动态二维码 的情况。
+DYNAMIC_QR_ERROR_CODES = frozenset({50070, 51201, 51202})
+
+
+def is_dynamic_qr_error(code: int | None, msg: str = "") -> bool:
+    if isinstance(code, str) and code.isdigit():
+        code = int(code)
+    if code in DYNAMIC_QR_ERROR_CODES:
+        return True
+    text = str(msg or "")
+    upper = text.upper()
+    return "DYNAMIC_QR" in upper or "动态二维码" in text

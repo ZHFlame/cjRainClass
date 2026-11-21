@@ -82,6 +82,7 @@ export interface Checkin {
 
 export interface AppSettings {
   checkin_source: number;
+  dynamic_checkin_source: number;
   upstream_base_url: string;
   version: string;
   qr_ttl_seconds: number;

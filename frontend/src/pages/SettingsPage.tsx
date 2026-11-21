@@ -173,8 +173,12 @@ export function SettingsPage({ me }: SettingsPageProps) {
           </div>
           <dl className="settings-list">
             <div>
-              <dt>签到来源 source</dt>
+              <dt>普通签到 source</dt>
               <dd className="mono">{settings?.checkin_source ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>动态码 source</dt>
+              <dd className="mono">{settings?.dynamic_checkin_source ?? "—"}</dd>
             </div>
             <div>
               <dt>上游地址</dt>

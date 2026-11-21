@@ -904,6 +904,18 @@ ul {
   padding-top: 4px;
 }
 
+.dynamic-qr-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dynamic-qr-text {
+  font-size: 15px;
+  line-height: 1.6;
+  font-weight: 600;
+}
+
 .spinner.dark {
   border-color: #f3c7c3;
   border-top-color: var(--danger);

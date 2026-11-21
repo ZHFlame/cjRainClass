@@ -16,7 +16,11 @@ from app.db.session import get_db
 from app.schemas.auth import CheckinOut, CheckinRequest
 from app.services.accounts import AccountService
 from app.services.locks import account_lock
-from app.services.yuketang.errors import CheckinError, is_session_expired
+from app.services.yuketang.errors import (
+    CheckinError,
+    is_dynamic_qr_error,
+    is_session_expired,
+)
 from app.services.yuketang.lesson import Lesson
 from app.services.yuketang.session import open_account_session, persist_session_cookies
 
@@ -136,7 +140,7 @@ def create_checkin(
             ) from exc
 
         try:
-            lesson = Lesson(auth, source=settings.checkin_source)
+            lesson = Lesson(auth, source=payload.source)
             try:
                 lesson.checkin_lesson(payload.lesson_id)
             except CheckinError as exc:
@@ -148,6 +152,18 @@ def create_checkin(
                 db.commit()
                 if is_session_expired(exc.code, exc.status):
                     service.mark_expired(account)
+                if is_dynamic_qr_error(
+                    exc.code, exc.server_msg
+                ) and payload.source != settings.dynamic_checkin_source:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "YKT_DYNAMIC_QR_REQUIRED",
+                            "message": "该课程为动态二维码，是否进行签到",
+                            "ykt_code": exc.code,
+                            "requires_dynamic_source": True,
+                        },
+                    ) from exc
                 raise ykt_http_error(exc) from exc
 
             record.request_ok = True

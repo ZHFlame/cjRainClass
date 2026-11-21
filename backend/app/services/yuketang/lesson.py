@@ -29,7 +29,7 @@ def _msg_of(data: dict[str, Any]) -> str:
 
 
 class Lesson:
-    def __init__(self, auth: RainClassAuth, source: int = 46):
+    def __init__(self, auth: RainClassAuth, source: int = 21):
         self.auth = auth
         self.client = auth.client
         self.source = source

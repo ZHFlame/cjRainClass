@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import type { Account, Checkin, Classroom, LessonsResponse } from "../types";
 import { useToast } from "../components/Toast";
+import { Modal } from "../components/Modal";
 import { BookIcon, RefreshIcon } from "../components/Icons";
 import { formatDateTime, shortId } from "../lib/format";
 
@@ -30,6 +31,7 @@ export function DashboardPage() {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [dynamicPrompt, setDynamicPrompt] = useState<Classroom | null>(null);
 
   const lessonsInFlight = useRef(false);
   const sessionErrorRef = useRef("");
@@ -143,7 +145,7 @@ export function DashboardPage() {
     await loadRecords();
   }
 
-  async function handleCheckin(classroom: Classroom) {
+  async function handleCheckin(classroom: Classroom, source: 21 | 46 = 21) {
     if (!selectedAccount || classroom.lessonId === null) return;
     const lessonId = String(classroom.lessonId);
     const key = checkinKey(selectedAccount.id, lessonId);
@@ -155,12 +157,20 @@ export function DashboardPage() {
         lesson_id: lessonId,
         course_name: classroom.courseName || "",
         classroom_name: classroom.classroomName || "",
+        source,
       });
       setRecords((current) => ({ ...current, [key]: record }));
       const kind = record.attend_status === true ? "success" : "info";
       toast(record.message, kind);
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.code === "YKT_DYNAMIC_QR_REQUIRED" && source !== 46) {
+          // 普通入口被拒，先让用户确认，再用 source=46 重试。
+          setDynamicPrompt(classroom);
+          toast("该课程为动态二维码，请确认是否签到", "info");
+          await loadRecords();
+          return;
+        }
         toast(err.message, "error");
         if (err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID") {
           loadAccounts();
@@ -379,6 +389,41 @@ export function DashboardPage() {
           </section>
         </>
       )}
+
+      <Modal
+        open={dynamicPrompt !== null}
+        title="动态二维码签到"
+        onClose={() => setDynamicPrompt(null)}
+        width={440}
+      >
+        <div className="dynamic-qr-prompt">
+          <p className="dynamic-qr-text">该课程为动态二维码，是否进行签到？</p>
+          <p className="muted small">
+            确认后将使用 source=46 重新提交签到；取消则保留本次失败记录。
+          </p>
+          <div className="modal-actions">
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setDynamicPrompt(null);
+                toast("已取消动态二维码签到", "info");
+              }}
+            >
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={async () => {
+                const prompt = dynamicPrompt;
+                setDynamicPrompt(null);
+                if (prompt) await handleCheckin(prompt, 46);
+              }}
+            >
+              使用 source=46 签到
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

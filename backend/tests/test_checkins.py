@@ -6,7 +6,7 @@ from app.api import checkins as checkins_api
 from app.core.crypto import get_cipher
 from app.db.models import Account, CheckinRecord
 from app.db.session import SessionLocal
-from app.services.yuketang.errors import CheckinError
+from app.services.yuketang.errors import CheckinError, is_dynamic_qr_error
 from tests.conftest import setup_admin
 
 
@@ -34,8 +34,11 @@ class FakeAuth:
 
 
 class SuccessLesson:
-    def __init__(self, *args, **kwargs):
-        pass
+    last_source = None
+
+    def __init__(self, *args, source=21, **kwargs):
+        self.source = source
+        SuccessLesson.last_source = source
 
     def checkin_lesson(self, lesson_id):
         return {"role": 5}
@@ -51,14 +54,17 @@ def _patch(monkeypatch, lesson_cls=SuccessLesson):
     monkeypatch.setattr(checkins_api, "Lesson", lesson_cls)
 
 
-def _payload(account_id: int) -> dict:
-    return {
+def _payload(account_id: int, source: int | None = None) -> dict:
+    data = {
         "account_id": account_id,
         "classroom_id": "26000001",
         "lesson_id": "111",
         "course_name": "复变函数",
         "classroom_name": "上午班",
     }
+    if source is not None:
+        data["source"] = source
+    return data
 
 
 def test_checkin_success_and_idempotent(client: TestClient, monkeypatch) -> None:
@@ -238,3 +244,84 @@ def test_refresh_session_expired_marks_account(
         record = db.get(CheckinRecord, record_id)
         assert record is not None
         assert record.error_code == 50000
+
+
+def test_dynamic_qr_error_requires_confirmation_and_retries_with_46(
+    client: TestClient, monkeypatch
+) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+
+    class DynamicQRLesson(SuccessLesson):
+        def checkin_lesson(self, lesson_id):
+            if self.source == 21:
+                raise CheckinError(50070, "DYNAMIC_QR_CHECK_IN_REFUSED")
+            return {"role": 5}
+
+    _patch(monkeypatch, DynamicQRLesson)
+
+    response = client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "YKT_DYNAMIC_QR_REQUIRED"
+    assert detail["requires_dynamic_source"] is True
+    assert "动态二维码" in detail["message"]
+    assert SuccessLesson.last_source == 21
+
+    with SessionLocal() as db:
+        record = db.query(CheckinRecord).one()
+        assert record.request_ok is False
+        assert record.error_code == 50070
+
+    response = client.post(
+        "/api/checkins",
+        headers={"X-CSRF-Token": csrf},
+        json=_payload(account_id, source=46),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["request_ok"] is True
+    assert SuccessLesson.last_source == 46
+    with SessionLocal() as db:
+        record = db.query(CheckinRecord).one()
+        assert record.request_ok is True
+
+
+def test_dynamic_qr_error_on_source_46_is_generic_error(
+    client: TestClient, monkeypatch
+) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+
+    class AlwaysDynamic(SuccessLesson):
+        def checkin_lesson(self, lesson_id):
+            raise CheckinError(50070, "DYNAMIC_QR_CHECK_IN_REFUSED")
+
+    _patch(monkeypatch, AlwaysDynamic)
+    response = client.post(
+        "/api/checkins",
+        headers={"X-CSRF-Token": csrf},
+        json=_payload(account_id, source=46),
+    )
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "YKT_ERROR"
+
+
+def test_checkin_rejects_unknown_source(client: TestClient) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+    response = client.post(
+        "/api/checkins",
+        headers={"X-CSRF-Token": csrf},
+        json=_payload(account_id, source=99),
+    )
+    assert response.status_code == 422
+
+
+def test_dynamic_qr_error_detection() -> None:
+    assert is_dynamic_qr_error(50070)
+    assert is_dynamic_qr_error(51201)
+    assert is_dynamic_qr_error(None, "动态二维码签到")
+    assert is_dynamic_qr_error(None, "DYNAMIC_QR_CHECK_IN_REFUSED")
+    assert not is_dynamic_qr_error(50000, "session expired")
