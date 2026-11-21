@@ -29,6 +29,7 @@ from app.services.classroom import (
     save_credentials,
 )
 from app.services.classroom_rooms import ClassroomManager, ClassroomRoom, RoomCredentials
+from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
 from app.services.yuketang.errors import (
     CheckinError,
@@ -136,6 +137,7 @@ def _join_sync(
                     detail=_detail("COOKIE_INVALID", str(exc)),
                 ) from exc
             try:
+                auth.trace = get_trace(settings, account.id, lesson_id)
                 lesson = Lesson(auth, source=payload.source)
                 try:
                     lesson.checkin_lesson(lesson_id)
@@ -377,6 +379,7 @@ def _record_answer_sync(
 
 def _submit_answer_sync(
     account_id: int,
+    lesson_id: str,
     bearer_token: str,
     *,
     problem_id: str,
@@ -396,6 +399,7 @@ def _submit_answer_sync(
         except CookieCipherError as exc:
             raise ClassroomError(str(exc), code="COOKIE_INVALID") from exc
         try:
+            auth.trace = get_trace(settings, account_id, lesson_id)
             data = Lesson(auth).submit_answer(
                 bearer_token,
                 problem_id=problem_id,
@@ -565,7 +569,7 @@ async def classroom_content_image(
     await _room_for_user(request, user, account_id, lesson_id)
     try:
         content, content_type = await asyncio.to_thread(
-            fetch_image, account_id, url
+            fetch_image, account_id, url, lesson_id
         )
     except ClassroomError as exc:
         raise HTTPException(
@@ -660,6 +664,7 @@ async def submit_classroom_answer(
         data = await asyncio.to_thread(
             _submit_answer_sync,
             account_id,
+            lesson_id,
             credentials.bearer_token,
             problem_id=str(active["problemId"]),
             problem_type=problem_type,
@@ -743,7 +748,7 @@ async def classroom_slide_image(
         raise HTTPException(status_code=404, detail="PPT 页面不存在")
     try:
         content, content_type = await asyncio.to_thread(
-            fetch_image, account_id, url
+            fetch_image, account_id, url, lesson_id
         )
     except ClassroomError as exc:
         raise HTTPException(
@@ -775,7 +780,7 @@ async def export_classroom_pdf(
     if not urls:
         raise HTTPException(status_code=409, detail="PPT 尚未加载，请稍后再试")
     try:
-        images = await asyncio.to_thread(fetch_images, account_id, urls)
+        images = await asyncio.to_thread(fetch_images, account_id, urls, lesson_id)
         pdf = await asyncio.to_thread(build_pdf, [content for content, _ in images])
     except ClassroomError as exc:
         raise HTTPException(

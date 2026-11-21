@@ -18,6 +18,7 @@ from websockets.asyncio.client import connect
 
 from app.config import Settings
 from app.services.classroom import fetch_presentation
+from app.services.classroom_trace import get_trace
 from app.services.yuketang.classroom import (
     PROBLEM_TYPE_LABELS,
     as_timestamp_ms,
@@ -90,6 +91,7 @@ class ClassroomRoom:
         self._closed = False
         self._last_access = time.monotonic()
         self._ws: Any = None
+        self.trace = get_trace(manager.settings, credentials.account_id, credentials.lesson_id)
 
     # ---------- lifecycle ----------
 
@@ -183,29 +185,32 @@ class ClassroomRoom:
                     max_size=8 * 1024 * 1024,
                 ) as ws:
                     self._ws = ws
-                    await ws.send(
-                        json.dumps(
-                            {
-                                "op": "hello",
-                                "userid": self.credentials.ykt_uid,
-                                "role": "student",
-                                "auth": self.credentials.lesson_token,
-                                "lessonid": self.credentials.lesson_id,
-                            },
-                            ensure_ascii=False,
-                        )
-                    )
+                    hello = {
+                        "op": "hello",
+                        "userid": self.credentials.ykt_uid,
+                        "role": "student",
+                        "auth": self.credentials.lesson_token,
+                        "lessonid": self.credentials.lesson_id,
+                    }
+                    if self.trace:
+                        self.trace.ws("open", {"url": self._ws_url()})
+                        self.trace.ws("send", hello)
+                    await ws.send(json.dumps(hello, ensure_ascii=False))
                     self.status = "live"
                     self.error = ""
                     self._bump()
                     backoff = 1.0
                     async for raw in ws:
+                        if self.trace:
+                            self.trace.ws("recv", raw)
                         await self._handle_message(raw)
                         if self.lesson_finished or self._closed:
                             break
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
+                if self.trace:
+                    self.trace.note("ws_error", str(exc))
                 self.status = "reconnecting"
                 self.error = f"课堂连接中断：{exc}"
                 log.warning("课堂 WS 断开 lesson=%s: %s", self.credentials.lesson_id, exc)
@@ -413,6 +418,7 @@ class ClassroomRoom:
                 self.credentials.account_id,
                 presentation_id,
                 self.credentials.bearer_token,
+                self.credentials.lesson_id,
             )
         except Exception as exc:  # noqa: BLE001
             self.error = f"PPT 加载失败：{exc}"

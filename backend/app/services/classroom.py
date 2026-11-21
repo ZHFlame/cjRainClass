@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.core.crypto import CookieCipher, CookieCipherError, get_cipher
 from app.db.models import Account, CheckinRecord
 from app.db.session import SessionLocal
+from app.services.classroom_trace import get_trace
 from app.services.yuketang.classroom import normalize_presentation
 from app.services.yuketang.lesson import Lesson
 from app.services.yuketang.session import open_account_session, persist_session_cookies
@@ -84,7 +85,12 @@ def _allowed_image_host(host: str, *, allow_local: bool = False) -> bool:
     )
 
 
-def fetch_presentation(account_id: int, presentation_id: str, bearer_token: str) -> dict[str, Any]:
+def fetch_presentation(
+    account_id: int,
+    presentation_id: str,
+    bearer_token: str,
+    lesson_id: str = "",
+) -> dict[str, Any]:
     """用账号 Cookie + Bearer 拉取 PPT，并规范化为不含答案的结构。"""
     settings = get_settings()
     cipher = get_cipher()
@@ -97,6 +103,7 @@ def fetch_presentation(account_id: int, presentation_id: str, bearer_token: str)
         except CookieCipherError as exc:
             raise ClassroomError(str(exc), code="COOKIE_INVALID") from exc
         try:
+            auth.trace = get_trace(settings, account_id, lesson_id)
             data = Lesson(auth).fetch_presentation(
                 presentation_id, bearer_token
             )
@@ -202,7 +209,9 @@ def _download_image(client, url: str) -> tuple[bytes, str]:
     raise ClassroomError("PPT 图片重定向次数过多", code="IMAGE_REDIRECT")
 
 
-def fetch_images(account_id: int, urls: list[str]) -> list[tuple[bytes, str]]:
+def fetch_images(
+    account_id: int, urls: list[str], lesson_id: str = ""
+) -> list[tuple[bytes, str]]:
     for url in urls:
         _validate_image_url(url)
 
@@ -228,6 +237,7 @@ def fetch_images(account_id: int, urls: list[str]) -> list[tuple[bytes, str]]:
         except CookieCipherError as exc:
             raise ClassroomError(str(exc), code="COOKIE_INVALID") from exc
         try:
+            auth.trace = get_trace(settings, account_id, lesson_id)
             workers = min(4, max(1, len(missing)))
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 fetched = list(pool.map(lambda item: _download_image(auth.client, item), missing))
@@ -241,8 +251,10 @@ def fetch_images(account_id: int, urls: list[str]) -> list[tuple[bytes, str]]:
 
 
 
-def fetch_image(account_id: int, url: str) -> tuple[bytes, str]:
-    return fetch_images(account_id, [url])[0]
+def fetch_image(
+    account_id: int, url: str, lesson_id: str = ""
+) -> tuple[bytes, str]:
+    return fetch_images(account_id, [url], lesson_id)[0]
 
 
 def build_pdf(images: list[bytes]) -> bytes:

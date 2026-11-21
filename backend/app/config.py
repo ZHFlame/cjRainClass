@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     upstream_ws_url: str = ""
     classroom_idle_seconds: int = 1800
     classroom_ws_proxy: bool = True
+    # 真实课堂联调：记录脱敏后的 HTTP/WS 帧，默认关闭。
+    classroom_trace: bool = False
+    classroom_trace_dir: Path | None = None
     checkin_source: int = 21
     dynamic_checkin_source: int = 46
     request_timeout: float = 45.0
@@ -80,6 +83,11 @@ class Settings(BaseSettings):
         self.data_dir = Path(self.data_dir).expanduser().resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         (self.data_dir / "logs").mkdir(parents=True, exist_ok=True)
+
+        if self.classroom_trace_dir is None:
+            self.classroom_trace_dir = self.data_dir / "classroom-trace"
+        else:
+            self.classroom_trace_dir = Path(self.classroom_trace_dir).expanduser().resolve()
 
         if not self.database_url:
             self.database_url = f"sqlite:///{self.data_dir / 'app.db'}"

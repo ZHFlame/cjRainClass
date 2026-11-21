@@ -219,6 +219,8 @@ docker compose start app
 | `YKT_UPSTREAM_WS_URL` | 自动推导 | 雨课堂课堂 WebSocket 地址，通常无需修改 |
 | `YKT_CLASSROOM_WS_PROXY` | `true` | 课堂 WebSocket 是否跟随系统代理；本机 Mock 可设为 `false` |
 | `YKT_CLASSROOM_IDLE_SECONDS` | `1800` | 课堂页无访问后关闭上游连接的时间 |
+| `YKT_CLASSROOM_TRACE` | `false` | 记录脱敏后的课堂 HTTP/WS trace，用于真实协议联调 |
+| `YKT_CLASSROOM_TRACE_DIR` | `data/classroom-trace` | trace 输出目录（建议绝对路径） |
 | `YKT_LOG_LEVEL` | `INFO` | `DEBUG` 会记录脱敏后的上游响应体 |
 | `YKT_FRONTEND_DIST` | 项目根 `frontend/dist` | 前端构建产物目录 |
 | `YKT_INSPECT_ENABLED` | `true` | 是否开启每日账号巡检 |
@@ -238,6 +240,29 @@ YKT_DATA_DIR=$(mktemp -d) ../.venv-backend/bin/python -m pytest
 cd ../frontend
 npm test          # Vitest：草稿持久化与安全富文本渲染
 ```
+
+## 课堂 trace（真实协议联调）
+
+默认关闭。需要确认真实雨课堂的签到、PPT、题目和补交 payload 时：
+
+```bash
+YKT_CLASSROOM_TRACE=1 ./debug.sh --backend
+```
+
+或者直接启动后端时设置：
+
+```bash
+YKT_CLASSROOM_TRACE=1 \
+  ../.venv-backend/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+进入真实课堂、答一道题、补交一次后，trace 会写到 `data/classroom-trace/<时间>-account<id>-<lesson>/`：
+
+- `http.jsonl`：签到、presentation/fetch、answer/retry、图片请求的请求/响应；
+- `ws.jsonl`：hello、slide、unlockproblem、extendtime、lessonfinished 等 WS 帧；
+- `meta.json`：课堂和启动信息。
+
+所有 `Cookie`、`set-auth`、`Authorization`、`lessonToken`、`userid`、姓名/学号等字段会替换为 `<redacted>`；答案正文会保留类型/长度但替换文本，仍建议检查后再分享。
 
 ## API 概览
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import ssl
 import time
+import uuid
 from typing import Any
 from urllib.parse import urlparse
 
@@ -70,6 +71,8 @@ class RainClassAuth:
         self.base_url = base_url.rstrip("/")
         self._host = (urlparse(self.base_url).hostname or "").lower()
         self.uid = str(uid) if uid not in (None, "", 0, "0") else ""
+        # 由课堂链路注入；只记录当前课堂的 HTTP/WS，不记录登录流程。
+        self.trace: Any = None
 
         self.client = httpx.Client(
             base_url=self.base_url,
@@ -78,8 +81,12 @@ class RainClassAuth:
             verify=_DEFAULT_VERIFY if verify is None else verify,
             transport=transport,
             event_hooks={
-                "request": [self._inject_session_headers, self._log_request],
-                "response": [self._log_response],
+                "request": [
+                    self._inject_session_headers,
+                    self._log_request,
+                    self._trace_request,
+                ],
+                "response": [self._log_response, self._trace_response],
             },
             headers=dict(FIXED_HEADERS),
         )
@@ -155,6 +162,44 @@ class RainClassAuth:
         if log.isEnabledFor(logging.DEBUG) and request.content:
             body = request.content.decode("utf-8", "replace")[:300]
             log.debug("请求体 %s", redact(body))
+
+    def _trace_request(self, request: httpx.Request) -> None:
+        if self.trace is None:
+            return
+        request_id = uuid.uuid4().hex[:16]
+        request.extensions["_trace_id"] = request_id
+        try:
+            self.trace.http_request(
+                request_id,
+                request.method,
+                str(request.url),
+                dict(request.headers),
+                request.content,
+                request.headers.get("content-type", ""),
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("课堂 trace 请求记录失败")
+
+    def _trace_response(self, response: httpx.Response) -> None:
+        if self.trace is None:
+            return
+        request = response.request
+        request_id = request.extensions.get("_trace_id") or uuid.uuid4().hex[:16]
+        started = request.extensions.get("_log_start")
+        try:
+            self.trace.http_response(
+                request_id,
+                request.method,
+                str(request.url),
+                response.status_code,
+                dict(response.headers),
+                response.content,
+                response.headers.get("content-type", ""),
+                elapsed=time.time() - started if started else None,
+                history=[str(item.url) for item in response.history],
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("课堂 trace 响应记录失败")
 
     @staticmethod
     def _log_response(response: httpx.Response) -> None:
