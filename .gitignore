@@ -4,4 +4,23 @@
 /resp.md
 /.claude
 /.venv
+/.venv-backend/
 /.idea
+
+# 新全栈应用运行产物
+/data/
+/backend/data/
+/backend/.venv/
+/frontend/node_modules/
+/frontend/dist/
+__pycache__/
+*.pyc
+
+# 构建/测试缓存
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo
+
+# 本地环境变量
+.env

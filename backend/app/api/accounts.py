@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_qr_manager, require_csrf
+from app.api.errors import ykt_http_error
+from app.config import get_settings
+from app.core.crypto import CookieCipherError, get_cipher
+from app.db.models import Account, User
+from app.db.session import get_db
+from app.schemas.auth import AccountOut, QrSessionOut, QrStatusOut
+from app.services.accounts import AccountService
+from app.services.locks import account_lock
+from app.services.qr_login import QrLoginManager
+from app.services.yuketang.errors import CheckinError, is_session_expired
+from app.services.yuketang.session import open_account_session, persist_session_cookies
+
+router = APIRouter(prefix="/api/accounts", tags=["accounts"])
+log = logging.getLogger("rainclass.accounts")
+
+
+def _service(db: Session) -> AccountService:
+    return AccountService(db, get_cipher())
+
+
+def _owned(db: Session, user: User, account_id: int) -> Account:
+    account = _service(db).get_owned(user.id, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    return account
+
+
+@router.get("", response_model=list[AccountOut])
+def list_accounts(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[AccountOut]:
+    return [
+        AccountOut.model_validate(account)
+        for account in _service(db).list(user.id)
+    ]
+
+
+@router.post("/qr", response_model=QrSessionOut, status_code=201)
+def create_qr_session(
+    user: User = Depends(require_csrf),
+    manager: QrLoginManager = Depends(get_qr_manager),
+) -> QrSessionOut:
+    try:
+        session = manager.create(user.id)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("获取登录二维码失败: %s", exc)
+        raise HTTPException(status_code=502, detail=f"获取登录二维码失败：{exc}") from exc
+    return QrSessionOut(
+        login_id=session.id,
+        image_url=f"/api/accounts/qr/{session.id}/image",
+        expires_at=session.expires_at_dt,
+    )
+
+
+@router.get("/qr/{login_id}", response_model=QrStatusOut)
+def qr_status(
+    login_id: str,
+    user: User = Depends(get_current_user),
+    manager: QrLoginManager = Depends(get_qr_manager),
+) -> QrStatusOut:
+    session = manager.get(login_id, user.id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="扫码会话不存在或已过期")
+    return QrStatusOut(
+        status=session.status,
+        account_id=session.account_id,
+        error=session.error,
+        expires_at=session.expires_at_dt,
+    )
+
+
+@router.get("/qr/{login_id}/image")
+def qr_image(
+    login_id: str,
+    user: User = Depends(get_current_user),
+    manager: QrLoginManager = Depends(get_qr_manager),
+) -> Response:
+    session = manager.get(login_id, user.id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="扫码会话不存在或已过期")
+    return Response(
+        content=session.image,
+        media_type=session.content_type,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.delete("/{account_id}", status_code=204)
+def delete_account(
+    account_id: int,
+    user: User = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> Response:
+    account = _owned(db, user, account_id)
+    with account_lock(account.id):
+        _service(db).delete(account)
+    log.info("删除账号 account_id=%s", account_id)
+    return Response(status_code=204)
+
+
+@router.post("/{account_id}/verify", response_model=AccountOut)
+def verify_account(
+    account_id: int,
+    user: User = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> AccountOut:
+    account = _owned(db, user, account_id)
+    cipher = get_cipher()
+    service = _service(db)
+    settings = get_settings()
+
+    with account_lock(account.id):
+        try:
+            auth = open_account_session(account, cipher, settings)
+        except CookieCipherError as exc:
+            service.mark_expired(account)
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "COOKIE_INVALID", "message": str(exc)},
+            ) from exc
+
+        info = None
+        try:
+            info = auth.validate_session()
+            if info:
+                persist_session_cookies(db, account, auth, cipher)
+        except CheckinError as exc:
+            if is_session_expired(exc.code, exc.status):
+                service.mark_expired(account)
+            raise ykt_http_error(exc) from exc
+        finally:
+            auth.close()
+
+    if not info:
+        service.mark_expired(account)
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "YKT_SESSION_EXPIRED",
+                "message": "账号登录态已失效，请重新扫码登录",
+            },
+        )
+
+    service.update_profile(account, info)
+    log.info("账号会话校验成功 account_id=%s", account.id)
+    return AccountOut.model_validate(account)
+

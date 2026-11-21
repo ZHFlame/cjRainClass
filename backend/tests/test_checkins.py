@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.api import checkins as checkins_api
+from app.core.crypto import get_cipher
+from app.db.models import Account, CheckinRecord
+from app.db.session import SessionLocal
+from app.services.yuketang.errors import CheckinError
+from tests.conftest import setup_admin
+
+
+def _create_account() -> int:
+    with SessionLocal() as db:
+        account = Account(
+            user_id=1,
+            ykt_uid="59053419",
+            name="测试用户",
+            cookies_enc=get_cipher().encrypt({"sessionid": "old-cookie"}),
+            status="active",
+        )
+        db.add(account)
+        db.commit()
+        db.refresh(account)
+        return account.id
+
+
+class FakeAuth:
+    def export_cookies(self):
+        return {"sessionid": "rotated-cookie"}
+
+    def close(self):
+        pass
+
+
+class SuccessLesson:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def checkin_lesson(self, lesson_id):
+        return {"role": 5}
+
+    def wait_attend_state(self, classroom_id, lesson_id):
+        return {"found": True, "attend": True}
+
+
+def _patch(monkeypatch, lesson_cls=SuccessLesson):
+    monkeypatch.setattr(
+        checkins_api, "open_account_session", lambda *args, **kwargs: FakeAuth()
+    )
+    monkeypatch.setattr(checkins_api, "Lesson", lesson_cls)
+
+
+def _payload(account_id: int) -> dict:
+    return {
+        "account_id": account_id,
+        "classroom_id": "26000001",
+        "lesson_id": "111",
+        "course_name": "复变函数",
+        "classroom_name": "上午班",
+    }
+
+
+def test_checkin_success_and_idempotent(client: TestClient, monkeypatch) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+    _patch(monkeypatch)
+
+    response = client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["request_ok"] is True
+    assert body["attend_status"] is True
+    assert body["already"] is False
+    assert "考勤已计入" in body["message"]
+
+    response = client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+    assert response.status_code == 200
+    assert response.json()["already"] is True
+
+    with SessionLocal() as db:
+        records = db.query(CheckinRecord).all()
+        assert len(records) == 1
+        assert records[0].attend_status is True
+
+
+def test_checkin_readback_false_is_reported(client: TestClient, monkeypatch) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+
+    class FalseLesson(SuccessLesson):
+        def wait_attend_state(self, classroom_id, lesson_id):
+            return {"found": True, "attend": False}
+
+    _patch(monkeypatch, FalseLesson)
+    response = client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+    assert response.status_code == 200
+    assert response.json()["request_ok"] is True
+    assert response.json()["attend_status"] is False
+    assert "尚未计入" in response.json()["message"]
+
+
+def test_checkin_session_expired_marks_account(client: TestClient, monkeypatch) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+
+    class ExpiredLesson(SuccessLesson):
+        def checkin_lesson(self, lesson_id):
+            raise CheckinError(50000, "session expired")
+
+    _patch(monkeypatch, ExpiredLesson)
+    response = client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "YKT_SESSION_EXPIRED"
+
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        assert account.status == "expired"
+        record = db.query(CheckinRecord).one()
+        assert record.request_ok is False
+        assert record.error_code == 50000
+
+
+def test_checkin_history_is_scoped_to_user(client: TestClient, monkeypatch) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+    _patch(monkeypatch)
+    client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+
+    history = client.get("/api/checkins").json()
+    assert len(history) == 1
+    assert history[0]["lesson_id"] == "111"
