@@ -8,6 +8,7 @@ services:
       args:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
         PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.13-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
     image: rainclass-web:latest
     restart: unless-stopped
     env_file:

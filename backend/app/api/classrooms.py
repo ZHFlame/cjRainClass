@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 
-from app.api.deps import get_current_user, require_csrf
+from app.api.deps import get_current_user, get_current_user_id, require_csrf
 from app.api.errors import ykt_http_error
 from app.config import get_settings
 from app.core.crypto import CookieCipherError, get_cipher
@@ -416,10 +416,10 @@ async def classroom_events(
     account_id: int,
     lesson_id: str,
     request: Request,
-    user: User = Depends(get_current_user),
+    user_id: int = Depends(get_current_user_id),
 ):
     credentials = await asyncio.to_thread(
-        _credentials_sync, user.id, account_id, lesson_id
+        _credentials_sync, user_id, account_id, lesson_id
     )
     room = await _manager(request).ensure(credentials)
     room.touch()

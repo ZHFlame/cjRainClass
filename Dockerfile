@@ -1,5 +1,7 @@
 ARG NODE_IMAGE=node:22-alpine
 ARG PYTHON_IMAGE=python:3.13-slim
+# 可选：PyPI 镜像，例如 http://mirrors.aliyun.com/pypi/simple
+ARG PIP_INDEX_URL=
 
 # ---------- 前端构建 ----------
 FROM ${NODE_IMAGE} AS frontend-build
@@ -12,6 +14,8 @@ RUN npm run build
 
 # ---------- 运行时 ----------
 FROM ${PYTHON_IMAGE} AS runtime
+
+ARG PIP_INDEX_URL
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -27,7 +31,9 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY backend/ /app/backend/
-RUN pip install --no-cache-dir /app/backend
+RUN pip install --no-cache-dir \
+    ${PIP_INDEX_URL:+--index-url "$PIP_INDEX_URL"} \
+    /app/backend
 
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 
