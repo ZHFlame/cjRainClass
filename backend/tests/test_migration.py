@@ -91,3 +91,56 @@ def test_migrate_adds_account_inspection_column(tmp_path) -> None:
             row[1] for row in conn.exec_driver_sql("PRAGMA table_info(accounts)")
         }
         assert "last_inspected_at" in columns
+
+
+def test_migrate_adds_classroom_credentials_to_checkin_records(tmp_path) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'old-checkins.db'}")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE users (
+                id INTEGER NOT NULL PRIMARY KEY,
+                username VARCHAR(64) NOT NULL UNIQUE,
+                password_hash VARCHAR(255) NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE accounts (
+                id INTEGER NOT NULL PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                ykt_uid VARCHAR(64) NOT NULL,
+                name VARCHAR(128) NOT NULL,
+                cookies_enc TEXT NOT NULL,
+                status VARCHAR(16) NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE checkin_records (
+                id INTEGER NOT NULL PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                account_id INTEGER NOT NULL,
+                lesson_id VARCHAR(128) NOT NULL,
+                request_ok BOOLEAN NOT NULL DEFAULT 0
+            )
+            """
+        )
+
+    migrate_sqlite(engine)
+
+    with engine.begin() as conn:
+        columns = {
+            row[1]
+            for row in conn.exec_driver_sql("PRAGMA table_info(checkin_records)")
+        }
+        assert {
+            "source",
+            "bearer_token_enc",
+            "lesson_token_enc",
+            "classroom_entered_at",
+        } <= columns
