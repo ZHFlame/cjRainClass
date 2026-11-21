@@ -3,7 +3,20 @@
 }
 
 {$DOMAIN} {
-	encode zstd gzip
+	@classroom_events path_regexp ^/api/.*/classroom/events$
+
+	handle @classroom_events {
+		reverse_proxy app:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy app:8000 {
+			flush_interval -1
+		}
+	}
 
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -13,10 +26,6 @@
 		Permissions-Policy "geolocation=(), microphone=(), camera=()"
 		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
-	}
-
-	reverse_proxy app:8000 {
-		flush_interval -1
 	}
 
 	log {
