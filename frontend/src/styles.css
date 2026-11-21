@@ -1670,8 +1670,37 @@ ul {
     align-items: stretch;
   }
 
-  .page-head .btn {
+  .page-head > .btn {
     width: 100%;
+  }
+
+  .page-head.dashboard-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: start;
+  }
+
+  .page-head.dashboard-head > div:first-child {
+    min-width: 0;
+  }
+
+  .page-head.dashboard-head .head-actions {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    align-self: start;
+    justify-content: flex-end;
+  }
+
+  .page-head.dashboard-head .head-actions .muted {
+    display: none;
+  }
+
+  .page-head.dashboard-head .head-actions .btn {
+    width: auto;
+    min-height: 40px;
+    padding: 9px 12px;
   }
 
   .lesson-meta {

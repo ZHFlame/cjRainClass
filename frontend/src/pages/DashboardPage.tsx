@@ -213,7 +213,7 @@ export function DashboardPage() {
 
   return (
     <div className="stack-lg">
-      <section className="page-head">
+      <section className="page-head dashboard-head">
         <div>
           <p className="eyebrow">Dashboard</p>
           <h1>进行中的课堂</h1>
