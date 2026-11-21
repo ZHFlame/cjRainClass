@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
-import type { ClassroomSnapshot, ClassroomSlide } from "../types";
+import type {
+  ClassroomProblem,
+  ClassroomSlide,
+  ClassroomSnapshot,
+} from "../types";
 import { Modal } from "../components/Modal";
+import { RichText } from "../components/RichText";
 import { useToast } from "../components/Toast";
 import {
   ArrowLeftIcon,
@@ -12,7 +25,15 @@ import {
   ExpandIcon,
   RefreshIcon,
   TimerIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from "../components/Icons";
+import {
+  loadDrafts,
+  removeDraft,
+  saveDraft,
+  type ProblemDraft,
+} from "../lib/classroomDraft";
 
 const TYPE_LABELS: Record<number, string> = {
   1: "单选题",
@@ -22,8 +43,15 @@ const TYPE_LABELS: Record<number, string> = {
   5: "简答题",
 };
 
+interface PendingSubmission {
+  problemId: string;
+  problemType: number;
+  result: string | string[];
+  late: boolean;
+}
+
 function typeLabel(type: number) {
-  return TYPE_LABELS[type] || "题目";
+  return TYPE_LABELS[type] || "未知题型";
 }
 
 function formatCountdown(ms: number) {
@@ -39,9 +67,101 @@ function errorMessage(err: unknown, fallback: string) {
   return err instanceof ApiError ? err.message : fallback;
 }
 
-function splitCourseName(value: string | null) {
-  return value || "";
+function friendlyClassroomError(message: string) {
+  if (message.includes("PPT 加载失败")) return "课件加载失败，可以点击“重载课件”重试。";
+  if (message.includes("课堂连接中断")) return "课堂连接中断，正在自动重连。";
+  return message;
 }
+
+function playNewProblemAlert() {
+  try {
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioContextClass) {
+      const context = new AudioContextClass();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.24);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.26);
+      void context.close();
+    }
+  } catch {
+    // 浏览器阻止自动播放时静默失败。
+  }
+  try {
+    navigator.vibrate?.(120);
+  } catch {
+    // ignore
+  }
+}
+
+function answerFromAttempt(
+  problem: ClassroomProblem,
+  local?: { answer: string | string[] } | null,
+): string | string[] | null {
+  return (
+    problem.submitted?.answer ??
+    problem.last_attempt?.answer ??
+    local?.answer ??
+    null
+  );
+}
+
+function attemptStatus(problem: ClassroomProblem, now: number, offset: number) {
+  if (problem.published === false) return { label: "未发布", tone: "muted" };
+  if (problem.submitted) {
+    return { label: problem.submitted.late ? "已补交" : "已提交", tone: "success" };
+  }
+  if (problem.last_attempt && !problem.last_attempt.success) {
+    return { label: "上次失败", tone: "danger" };
+  }
+  if (problem.deadline_ms && problem.deadline_ms <= now + offset) {
+    return { label: "可补交", tone: "warning" };
+  }
+  return { label: "未作答", tone: "info" };
+}
+
+const SlideThumbs = memo(function SlideThumbs({
+  slides,
+  currentIndex,
+  onSelect,
+}: {
+  slides: ClassroomSlide[];
+  currentIndex: number;
+  onSelect: (slide: ClassroomSlide) => void;
+}) {
+  return (
+    <div className="ppt-thumbs" aria-label="PPT 页面">
+      {slides.map((slide, index) => (
+        <button
+          key={slide.index}
+          className={`ppt-thumb${index === currentIndex ? " active" : ""}`}
+          onClick={() => onSelect(slide)}
+          aria-label={`第 ${slide.index} 页`}
+          aria-current={index === currentIndex ? "page" : undefined}
+        >
+          <img
+            src={slide.thumbnail_url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={(event) => {
+              event.currentTarget.style.visibility = "hidden";
+            }}
+          />
+          {slide.has_problem ? <span className="ppt-thumb-dot" /> : null}
+        </button>
+      ))}
+    </div>
+  );
+});
 
 export function ClassroomPage() {
   const { accountId, lessonId } = useParams();
@@ -50,8 +170,8 @@ export function ClassroomPage() {
   const account = Number(accountId);
   const lesson = lessonId || "";
   const classroomId = searchParams.get("classroom_id") || "";
-  const queryCourse = splitCourseName(searchParams.get("course_name"));
-  const queryClassroom = splitCourseName(searchParams.get("classroom_name"));
+  const queryCourse = searchParams.get("course_name") || "";
+  const queryClassroom = searchParams.get("classroom_name") || "";
 
   const [snapshot, setSnapshot] = useState<ClassroomSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,25 +180,54 @@ export function ClassroomPage() {
   const [source, setSource] = useState<21 | 46>(21);
   const [dynamicPrompt, setDynamicPrompt] = useState(false);
   const [connectionMode, setConnectionMode] = useState<"joining" | "sse" | "polling" | "offline">("joining");
+  const [sseKey, setSseKey] = useState(0);
   const [viewIndex, setViewIndex] = useState(1);
   const [follow, setFollow] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const [imageError, setImageError] = useState(false);
+  const [imageRetry, setImageRetry] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [refreshingPpt, setRefreshingPpt] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+
+  const [drafts, setDrafts] = useState<Record<string, ProblemDraft>>(() =>
+    loadDrafts(Number(accountId), lessonId || ""),
+  );
+  const [focusedProblemId, setFocusedProblemId] = useState<string | null>(null);
+  const [lastActiveProblemId, setLastActiveProblemId] = useState<string | null>(null);
   const [answer, setAnswer] = useState<string[]>([]);
   const [textAnswer, setTextAnswer] = useState("");
+  const [editingSubmitted, setEditingSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [latePrompt, setLatePrompt] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [imageError, setImageError] = useState(false);
+  const [resubmitPrompt, setResubmitPrompt] = useState(false);
+  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
+  const [localSubmitted, setLocalSubmitted] = useState<Record<string, { late: boolean; success: boolean; at: string; attempt: number; answer: string | string[]; message?: string }>>({});
+  const [newProblemId, setNewProblemId] = useState<string | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(true);
+  const [pageJump, setPageJump] = useState("");
   const [now, setNow] = useState(Date.now());
-  const [focusedProblemId, setFocusedProblemId] = useState<string | null>(null);
 
   const followRef = useRef(true);
   const snapshotRef = useRef<ClassroomSnapshot | null>(null);
   const serverOffsetRef = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const draftsRef = useRef(drafts);
+  const activeProblemIdRef = useRef<string | null>(null);
+  const busyRef = useRef(false);
+  const initializedRef = useRef(false);
+  const knownPublishedRef = useRef<Set<string>>(new Set());
+  const lastActiveProblemRef = useRef<string | null>(null);
 
   const stateUrl = `/api/accounts/${account}/lessons/${lesson}/classroom/state`;
   const eventsUrl = `/api/accounts/${account}/lessons/${lesson}/classroom/events`;
+  const refreshUrl = `/api/accounts/${account}/lessons/${lesson}/classroom/refresh`;
   const pdfUrl = `/api/accounts/${account}/lessons/${lesson}/classroom/export.pdf`;
+
+  useEffect(() => {
+    draftsRef.current = drafts;
+  }, [drafts]);
 
   const applySnapshot = useCallback((data: ClassroomSnapshot) => {
     const previous = snapshotRef.current;
@@ -102,7 +251,7 @@ export function ClassroomPage() {
   }, []);
 
   const join = useCallback(
-    async (nextSource: 21 | 46 = 21, refresh = false) => {
+    async (nextSource: 21 | 46 = 21, refresh = false, restart = false) => {
       if (!Number.isFinite(account) || !lesson) {
         setError("课堂地址不完整");
         setLoading(false);
@@ -119,12 +268,12 @@ export function ClassroomPage() {
             classroom_name: queryClassroom,
             source: nextSource,
             refresh,
+            restart,
           },
         );
         applySnapshot(data);
-        setSource(nextSource);
+        setSource((data.source as 21 | 46) || nextSource);
         setLoading(false);
-        // 先按轮询展示，SSE 一旦连上会立即切到实时同步。
         setConnectionMode("polling");
       } catch (err) {
         if (err instanceof ApiError && err.code === "YKT_DYNAMIC_QR_REQUIRED" && nextSource !== 46) {
@@ -142,23 +291,55 @@ export function ClassroomPage() {
   );
 
   useEffect(() => {
+    initializedRef.current = false;
+    knownPublishedRef.current = new Set();
+    activeProblemIdRef.current = null;
+    lastActiveProblemRef.current = null;
     setFollow(true);
     followRef.current = true;
     setViewIndex(1);
+    setZoom(1);
     setSnapshot(null);
     snapshotRef.current = null;
+    setFocusedProblemId(null);
+    setLastActiveProblemId(null);
+    setDrafts(loadDrafts(account, lesson));
+    setAnswer([]);
+    setTextAnswer("");
+    setEditingSubmitted(false);
+    setLocalSubmitted({});
+    setNewProblemId(null);
+    setSheetOpen(false);
+    setPreviewImage(null);
+    setPendingSubmission(null);
+    setConnectionMode("joining");
     setLoading(true);
-    join(21);
-  }, [join]);
+    void join(21);
+  }, [account, join, lesson]);
+
+  useEffect(() => {
+    document.body.classList.add("classroom-immersive");
+    return () => document.body.classList.remove("classroom-immersive");
+  }, []);
+
+  useEffect(() => {
+    if (!sheetOpen || window.innerWidth > 900) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [sheetOpen]);
 
   const fetchState = useCallback(async () => {
     try {
       const data = await api.get<ClassroomSnapshot>(stateUrl);
       applySnapshot(data);
+      setConnectionMode((current) => (current === "sse" ? "sse" : "polling"));
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return false;
-      setConnectionMode("offline");
+      setConnectionMode((current) => (current === "sse" ? current : "offline"));
       return false;
     }
   }, [applySnapshot, stateUrl]);
@@ -170,6 +351,7 @@ export function ClassroomPage() {
     let pollTimer = 0;
     let retryTimer = 0;
     let fallbackTimer = 0;
+    let pollBusy = false;
 
     const stopPolling = () => {
       if (pollTimer) {
@@ -182,10 +364,15 @@ export function ClassroomPage() {
       if (cancelled || pollTimer) return;
       setConnectionMode("polling");
       const poll = async () => {
-        if (cancelled) return;
-        await fetchState();
+        if (cancelled || pollBusy) return;
+        pollBusy = true;
+        try {
+          await fetchState();
+        } finally {
+          pollBusy = false;
+        }
       };
-      poll();
+      void poll();
       pollTimer = window.setInterval(poll, 1500);
     };
 
@@ -196,7 +383,6 @@ export function ClassroomPage() {
         return;
       }
       eventSource = new EventSource(eventsUrl);
-      // SSE 被代理/网络静默挂起时，4 秒后自动降级到轮询。
       window.clearTimeout(fallbackTimer);
       fallbackTimer = window.setTimeout(startPolling, 4000);
       eventSource.onopen = () => {
@@ -209,6 +395,7 @@ export function ClassroomPage() {
         if (cancelled) return;
         try {
           applySnapshot(JSON.parse(event.data) as ClassroomSnapshot);
+          stopPolling();
           setConnectionMode("sse");
         } catch {
           // 忽略格式异常的心跳/事件，下一次推送会覆盖。
@@ -232,75 +419,43 @@ export function ClassroomPage() {
       window.clearTimeout(retryTimer);
       window.clearTimeout(fallbackTimer);
     };
-  }, [applySnapshot, eventsUrl, fetchState, snapshot !== null]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, []);
+  }, [applySnapshot, eventsUrl, fetchState, snapshot !== null, sseKey]);
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") fetchState();
+      if (document.visibilityState !== "visible") return;
+      void fetchState();
+      if (connectionMode !== "sse") setSseKey((value) => value + 1);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [fetchState]);
-
-  useEffect(() => {
-    const onFullscreen = () => setImageError(false);
-    document.addEventListener("fullscreenchange", onFullscreen);
-    return () => document.removeEventListener("fullscreenchange", onFullscreen);
-  }, []);
+  }, [connectionMode, fetchState]);
 
   const slides = snapshot?.slides ?? [];
   const currentSlide = slides.find((slide) => slide.index === viewIndex) ?? slides[0] ?? null;
-  const unlockedProblems = snapshot?.unlocked_problems ?? [];
-  const focusedProblem = focusedProblemId
-    ? unlockedProblems.find((problem) => problem.problemId === focusedProblemId) ?? null
-    : null;
-  const active = focusedProblem ?? snapshot?.active_problem ?? null;
-  const remainingMs = active?.deadline_ms
-    ? Math.max(0, active.deadline_ms - (now + serverOffsetRef.current))
-    : null;
-  const isLate = remainingMs !== null && remainingMs <= 0;
   const currentIndex = slides.findIndex((slide) => slide.index === currentSlide?.index);
   const teacherIndex = snapshot?.slide_index ?? 0;
   const notFollowing = !follow && teacherIndex > 0 && currentSlide?.index !== teacherIndex;
 
-  useEffect(() => {
-    setImageError(false);
-  }, [currentSlide?.image_url]);
-
-  useEffect(() => {
-    if (focusedProblemId && !unlockedProblems.some((problem) => problem.problemId === focusedProblemId)) {
-      setFocusedProblemId(null);
-    }
-  }, [focusedProblemId, unlockedProblems]);
-
-  useEffect(() => {
-    if (!snapshot) return;
-    if (currentSlide?.index) return;
-    if (slides.length > 0) setViewIndex(slides[0].index);
-  }, [currentSlide?.index, slides, snapshot]);
-
-  useEffect(() => {
-    if (!active) {
-      setAnswer([]);
-      setTextAnswer("");
-      return;
-    }
-    if (active.problemType === 4) {
-      setAnswer(Array(Math.max(1, active.blanks.length)).fill(""));
-    } else {
-      setAnswer([]);
-    }
-    setTextAnswer("");
-  }, [active?.problemId, active?.problemType, active?.blanks.length]);
+  const goToSlide = useCallback((slide: ClassroomSlide) => {
+    setFollowing(false);
+    setViewIndex(slide.index);
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        latePrompt ||
+        resubmitPrompt ||
+        dynamicPrompt ||
+        previewImage
+      ) {
+        return;
+      }
+      if (event.key === "Escape" && sheetOpen) {
+        setSheetOpen(false);
         return;
       }
       if (event.key === "ArrowLeft") moveSlide(-1);
@@ -308,7 +463,189 @@ export function ClassroomPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [currentSlide?.index, dynamicPrompt, latePrompt, previewImage, resubmitPrompt, sheetOpen, slides.length]);
+
+  const problemMap = useMemo(() => {
+    const map = new Map<string, ClassroomProblem>();
+    for (const problem of snapshot?.preview_problems ?? []) {
+      map.set(problem.problemId, problem);
+    }
+    for (const problem of snapshot?.unlocked_problems ?? []) {
+      map.set(problem.problemId, problem);
+    }
+    return map;
+  }, [snapshot?.preview_problems, snapshot?.unlocked_problems]);
+
+  const allProblems = useMemo(() => {
+    return Array.from(problemMap.values()).sort((left, right) => {
+      const leftPage = left.slide_index ?? Number.MAX_SAFE_INTEGER;
+      const rightPage = right.slide_index ?? Number.MAX_SAFE_INTEGER;
+      if (leftPage !== rightPage) return leftPage - rightPage;
+      return left.problemId.localeCompare(right.problemId);
+    });
+  }, [problemMap]);
+
+  const publishedProblems = useMemo(
+    () => allProblems.filter((problem) => problem.published !== false),
+    [allProblems],
+  );
+
+  useEffect(() => {
+    if (!allProblems.some((problem) => problem.deadline_ms && problem.deadline_ms > Date.now())) {
+      return;
+    }
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [allProblems]);
+
+  const previewProblems = useMemo(
+    () => allProblems.filter((problem) => problem.published === false),
+    [allProblems],
+  );
+
+  const focusedProblem = focusedProblemId ? problemMap.get(focusedProblemId) ?? null : null;
+  const lastActiveProblem = lastActiveProblemId
+    ? problemMap.get(lastActiveProblemId) ?? null
+    : null;
+  const active = focusedProblem ?? snapshot?.active_problem ?? lastActiveProblem;
+  const activeSubmitted = active
+    ? localSubmitted[active.problemId] ?? active.submitted ?? null
+    : null;
+  const activeDraft = active ? drafts[active.problemId] : undefined;
+  const remainingMs = active?.deadline_ms
+    ? Math.max(0, active.deadline_ms - (now + serverOffsetRef.current))
+    : null;
+  const isLate = remainingMs !== null && remainingMs <= 0;
+  const canAnswer =
+    Boolean(active) &&
+    active?.published !== false &&
+    [1, 2, 3, 4, 5].includes(active?.problemType ?? 0);
+  const formLocked =
+    !canAnswer ||
+    busy ||
+    Boolean(snapshot?.lesson_finished) ||
+    (Boolean(activeSubmitted) && !editingSubmitted);
+  const showSubmit =
+    canAnswer &&
+    (!activeSubmitted || editingSubmitted || Boolean(activeDraft));
+
+  useEffect(() => {
+    if (focusedProblemId && !problemMap.has(focusedProblemId)) {
+      setFocusedProblemId(null);
+    }
+  }, [focusedProblemId, problemMap]);
+
+  useEffect(() => {
+    const currentId = snapshot?.active_problem?.problemId;
+    if (!currentId) return;
+    const previous = lastActiveProblemRef.current;
+    if (!focusedProblemId && previous && previous !== currentId && draftsRef.current[previous]) {
+      setFocusedProblemId(previous);
+    }
+    lastActiveProblemRef.current = currentId;
+    setLastActiveProblemId(currentId);
+  }, [focusedProblemId, snapshot?.active_problem?.problemId]);
+
+  useEffect(() => {
+    if (!active) {
+      activeProblemIdRef.current = null;
+      setAnswer([]);
+      setTextAnswer("");
+      return;
+    }
+    if (activeProblemIdRef.current === active.problemId) return;
+    activeProblemIdRef.current = active.problemId;
+    const draft = draftsRef.current[active.problemId];
+    if (draft) {
+      setAnswer(draft.choice);
+      setTextAnswer(draft.text);
+      setEditingSubmitted(true);
+    } else {
+      const submittedAnswer = answerFromAttempt(active, localSubmitted[active.problemId]);
+      if (Array.isArray(submittedAnswer)) {
+        setAnswer(submittedAnswer);
+        setTextAnswer("");
+      } else if (typeof submittedAnswer === "string" && active.problemType === 5) {
+        setAnswer([]);
+        setTextAnswer(submittedAnswer);
+      } else if (active.problemType === 4) {
+        setAnswer(Array(Math.max(1, active.blanks.length)).fill(""));
+        setTextAnswer("");
+      } else {
+        setAnswer([]);
+        setTextAnswer("");
+      }
+      setEditingSubmitted(!activeSubmitted);
+    }
+  }, [active?.problemId]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const ids = new Set(publishedProblems.map((problem) => problem.problemId));
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      knownPublishedRef.current = ids;
+      return;
+    }
+    const newIds = [...ids].filter((id) => !knownPublishedRef.current.has(id));
+    knownPublishedRef.current = ids;
+    if (newIds.length === 0) return;
+    const newest =
+      snapshot.latest_problem_id && ids.has(snapshot.latest_problem_id)
+        ? snapshot.latest_problem_id
+        : newIds[newIds.length - 1];
+    const newestProblem = problemMap.get(newest);
+    const currentDraft = activeProblemIdRef.current
+      ? draftsRef.current[activeProblemIdRef.current]
+      : undefined;
+    if (!currentDraft) setFocusedProblemId(newest);
+    setNewProblemId(newest);
+    toast(`新题已发布：${typeLabel(newestProblem?.problemType ?? 0)}`, "info");
+    playNewProblemAlert();
+  }, [publishedProblems, problemMap, snapshot, toast]);
+
+  useEffect(() => {
+    const base = snapshot?.course_name || queryCourse || "课堂";
+    document.title = newProblemId && newProblemId !== active?.problemId
+      ? `新题 · ${base}`
+      : `${base} · 课堂`;
+    return () => {
+      document.title = "雨课堂签到台";
+    };
+  }, [active?.problemId, newProblemId, queryCourse, snapshot?.course_name]);
+
+  useEffect(() => {
+    const dirty = Object.keys(drafts).length > 0;
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [drafts]);
+
+  useEffect(() => {
+    const adjacent = [currentIndex - 1, currentIndex + 1, currentIndex + 2];
+    for (const index of adjacent) {
+      const slide = slides[index];
+      if (!slide) continue;
+      const image = new Image();
+      image.src = slide.image_url;
+    }
+  }, [currentIndex, slides]);
+
+  useEffect(() => {
+    setImageError(false);
+    setImageRetry(0);
+  }, [currentSlide?.image_url]);
+
+  useEffect(() => {
+    const onFullscreen = () => setImageError(false);
+    document.addEventListener("fullscreenchange", onFullscreen);
+    return () => document.removeEventListener("fullscreenchange", onFullscreen);
+  }, []);
 
   function setFollowing(next: boolean) {
     setFollow(next);
@@ -323,83 +660,196 @@ export function ClassroomPage() {
     setViewIndex(slides[next].index);
   }
 
-  function goToSlide(slide: ClassroomSlide) {
-    setFollowing(false);
-    setViewIndex(slide.index);
-  }
-
   function followTeacher() {
     setFollowing(true);
     if (teacherIndex > 0) setViewIndex(teacherIndex);
   }
 
-  function toggleChoice(key: string) {
-    if (!active) return;
-    if (active.problemType === 2) {
-      setAnswer((current) =>
-        current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
-      );
+  function jumpToPage() {
+    const page = Number(pageJump);
+    if (!Number.isFinite(page) || page < 1 || page > slides.length) {
+      toast(`请输入 1–${slides.length} 之间的页码`, "info");
       return;
     }
-    setAnswer([key]);
+    goToSlide(slides[page - 1]);
+    setPageJump("");
   }
 
-  function readyAnswer(): string | string[] {
-    if (!active) return "";
+  function persistDraft(patch: Partial<ProblemDraft>) {
+    if (!active) return;
+    const next = saveDraft(account, lesson, active.problemId, patch);
+    draftsRef.current = next;
+    setDrafts(next);
+  }
+
+  function updateChoice(next: string[]) {
+    setAnswer(next);
+    persistDraft({ choice: next, text: textAnswer });
+  }
+
+  function updateText(value: string) {
+    setTextAnswer(value);
+    persistDraft({ choice: answer, text: value });
+  }
+
+  function clearActiveDraft() {
+    if (!active) return;
+    const next = removeDraft(account, lesson, active.problemId);
+    draftsRef.current = next;
+    setDrafts(next);
+    if (activeSubmitted) {
+      const submittedAnswer = answerFromAttempt(active, localSubmitted[active.problemId]);
+      if (Array.isArray(submittedAnswer)) {
+        setAnswer(submittedAnswer);
+        setTextAnswer("");
+      } else if (typeof submittedAnswer === "string" && active.problemType === 5) {
+        setAnswer([]);
+        setTextAnswer(submittedAnswer);
+      } else {
+        setAnswer(active.problemType === 4 ? Array(Math.max(1, active.blanks.length)).fill("") : []);
+        setTextAnswer("");
+      }
+      setEditingSubmitted(false);
+    } else {
+      setAnswer(active.problemType === 4 ? Array(Math.max(1, active.blanks.length)).fill("") : []);
+      setTextAnswer("");
+      setEditingSubmitted(true);
+    }
+  }
+
+  function selectProblem(problem: ClassroomProblem) {
+    setFocusedProblemId(problem.problemId);
+    setNewProblemId(null);
+    const submitted = localSubmitted[problem.problemId] ?? problem.submitted;
+    setEditingSubmitted(
+      Boolean(draftsRef.current[problem.problemId]) || !submitted,
+    );
+    setSheetOpen(true);
+  }
+
+  function readyAnswer(): string | string[] | null {
+    if (!active) return null;
     if (active.problemType === 5) return textAnswer.trim();
     if (active.problemType === 4) return answer.map((item) => item);
-    return answer;
+    if ([1, 2, 3].includes(active.problemType)) return answer;
+    return null;
   }
 
-  async function doSubmit() {
-    if (!active) return;
+  function buildPendingSubmission(): PendingSubmission | null {
+    if (!active || !canAnswer) return null;
     const result = readyAnswer();
     if (
+      result === null ||
       (typeof result === "string" && !result) ||
       (Array.isArray(result) && (!result.length || result.every((item) => !item.trim())))
     ) {
       toast("请先填写或选择答案", "info");
-      return;
+      return null;
     }
+    return {
+      problemId: active.problemId,
+      problemType: active.problemType,
+      result,
+      late: isLate,
+    };
+  }
+
+  async function doSubmit(pending: PendingSubmission) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setLatePrompt(false);
+    setResubmitPrompt(false);
     try {
       const response = await api.post<{ message: string; late: boolean }>(
         `/api/accounts/${account}/lessons/${lesson}/classroom/answers`,
         {
-          problem_id: active.problemId,
-          problem_type: active.problemType,
-          result,
+          problem_id: pending.problemId,
+          problem_type: pending.problemType,
+          result: pending.result,
         },
       );
+      const nowIso = new Date().toISOString();
+      setLocalSubmitted((current) => ({
+        ...current,
+        [pending.problemId]: {
+          late: response.late,
+          success: true,
+          at: nowIso,
+          attempt: (current[pending.problemId]?.attempt ?? 0) + 1,
+          answer: pending.result,
+          message: response.message,
+        },
+      }));
+      const nextDrafts = removeDraft(account, lesson, pending.problemId);
+      draftsRef.current = nextDrafts;
+      setDrafts(nextDrafts);
+      setEditingSubmitted(false);
+      setPendingSubmission(null);
       toast(response.message, response.late ? "info" : "success");
       await fetchState();
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "CLASSROOM_SESSION_EXPIRED") {
           toast("课堂凭证已失效，正在重新进入…", "info");
-          await join(source, true);
+          await join(source as 21 | 46, true, true);
         } else if (err.code === "PROBLEM_CHANGED") {
           toast("题目已变化，已刷新课堂状态", "info");
           await fetchState();
         } else {
           toast(err.message, "error");
+          await fetchState();
         }
       } else {
         toast("提交失败，请稍后重试", "error");
       }
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   function requestSubmit() {
-    if (!active) return;
-    if (isLate) {
+    const pending = buildPendingSubmission();
+    if (!pending) return;
+    setPendingSubmission(pending);
+    if (activeSubmitted) {
+      setResubmitPrompt(true);
+      return;
+    }
+    if (pending.late) {
       setLatePrompt(true);
       return;
     }
-    void doSubmit();
+    void doSubmit(pending);
+  }
+
+  function confirmResubmit() {
+    setResubmitPrompt(false);
+    if (!pendingSubmission) return;
+    if (pendingSubmission.late) {
+      setLatePrompt(true);
+      return;
+    }
+    void doSubmit(pendingSubmission);
+  }
+
+  function confirmLate() {
+    if (!pendingSubmission) return;
+    void doSubmit(pendingSubmission);
+  }
+
+  async function refreshPpt() {
+    setRefreshingPpt(true);
+    try {
+      const data = await api.post<ClassroomSnapshot>(refreshUrl);
+      applySnapshot(data);
+      toast(data.error ? "课件重载失败，请查看提示" : "课件已重新加载", data.error ? "error" : "success");
+    } catch (err) {
+      toast(errorMessage(err, "课件重新加载失败"), "error");
+    } finally {
+      setRefreshingPpt(false);
+    }
   }
 
   async function handleExport() {
@@ -444,18 +894,91 @@ export function ClassroomPage() {
     }
   }
 
+  const proxyImage = useCallback(
+    (url: string) =>
+      url.startsWith("data:image/")
+        ? url
+        : `/api/accounts/${account}/lessons/${lesson}/classroom/image?url=${encodeURIComponent(url)}`,
+    [account, lesson],
+  );
+
   const statusLabel = snapshot?.lesson_finished
     ? "课堂已结束"
-    : connectionMode === "sse"
-      ? "实时同步"
-      : connectionMode === "polling"
-        ? "轮询同步"
+    : snapshot?.error
+      ? "课堂异常"
+      : snapshot?.connection === "reconnecting"
+      ? "课堂重连中"
+      : snapshot?.connection === "connecting"
+        ? "课堂连接中"
         : connectionMode === "offline"
-          ? "连接中断"
-          : "连接中";
+        ? "同步中断"
+        : connectionMode === "sse"
+          ? "实时同步"
+          : connectionMode === "polling"
+            ? "轮询同步"
+            : "连接中";
+  const statusTone = snapshot?.lesson_finished
+    ? "danger"
+    : snapshot?.error ||
+        snapshot?.connection === "reconnecting" ||
+        snapshot?.connection === "connecting" ||
+        connectionMode === "offline"
+      ? "warning"
+      : "success";
 
   const courseName = snapshot?.course_name || queryCourse || "课堂";
   const classroomName = snapshot?.classroom_name || queryClassroom || "";
+  const checkinLabel = !snapshot?.checkin
+    ? "正在确认签到…"
+    : !snapshot.checkin.request_ok
+      ? "签到未成功"
+      : snapshot.checkin.attend_status === true
+        ? "已签到 · 考勤已计入"
+        : snapshot.checkin.attend_status === false
+          ? "已签到 · 待考勤确认"
+          : "已签到 · 等待考勤回读";
+  const checkinTone = !snapshot?.checkin
+    ? "muted"
+    : !snapshot.checkin.request_ok
+      ? "danger"
+      : snapshot.checkin.attend_status === true
+        ? "success"
+        : "warning";
+  const stageStyle = {
+    aspectRatio: `${snapshot?.width || 1280} / ${snapshot?.height || 720}`,
+  } as CSSProperties;
+
+  const renderProblemList = (problems: ClassroomProblem[], empty: string) => {
+    if (problems.length === 0) return <p className="muted small problem-list-empty">{empty}</p>;
+    return (
+      <div className="problem-inbox-list">
+        {problems.map((problem) => {
+          const status = attemptStatus(problem, now, serverOffsetRef.current);
+          return (
+            <button
+              key={problem.problemId}
+              type="button"
+              className={`problem-inbox-item${problem.problemId === active?.problemId ? " active" : ""}${problem.published === false ? " preview" : ""}`}
+              onClick={() => selectProblem(problem)}
+            >
+              <span className="problem-inbox-main">
+                <span className="problem-inbox-title">
+                  {typeLabel(problem.problemType)}
+                  {problem.slide_index ? ` · 第 ${problem.slide_index} 页` : ""}
+                </span>
+                <span className="problem-inbox-body">
+                  {problem.body.replace(/<[^>]+>/g, " ").slice(0, 52) || "图片题"}
+                </span>
+              </span>
+              <span className={`badge badge-${status.tone} problem-inbox-status`}>
+                {status.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="classroom-page">
@@ -468,16 +991,22 @@ export function ClassroomPage() {
           <div>
             <p className="eyebrow">Classroom</p>
             <h1>{courseName}</h1>
-            <p className="muted">{classroomName || "雨课堂课堂"}</p>
+            <p className="muted">
+              {classroomName || "雨课堂课堂"}
+              {snapshot ? ` · ${publishedProblems.length} 道已发布题` : ""}
+            </p>
+            {snapshot ? (
+              <span className={`badge badge-${checkinTone} checkin-note`} title={snapshot.checkin?.error_message || ""}>
+                {checkinLabel}
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="classroom-head-actions">
-          <span className={`badge ${snapshot?.lesson_finished ? "badge-danger" : connectionMode === "offline" ? "badge-warning" : "badge-success"}`}>
-            {statusLabel}
-          </span>
+          <span className={`badge badge-${statusTone}`}>{statusLabel}</span>
           <button
             className="btn btn-ghost btn-small"
-            onClick={() => fetchState()}
+            onClick={() => void fetchState()}
             disabled={joining}
           >
             <RefreshIcon size={15} />
@@ -485,7 +1014,16 @@ export function ClassroomPage() {
           </button>
           <button
             className="btn btn-ghost btn-small"
-            onClick={handleExport}
+            onClick={() => void refreshPpt()}
+            disabled={refreshingPpt || slides.length === 0}
+            title="重新拉取当前课件"
+          >
+            <RefreshIcon size={15} />
+            {refreshingPpt ? "重载中…" : "重载课件"}
+          </button>
+          <button
+            className="btn btn-ghost btn-small"
+            onClick={() => void handleExport()}
             disabled={exporting || slides.length === 0}
           >
             <DownloadIcon size={15} />
@@ -496,8 +1034,8 @@ export function ClassroomPage() {
 
       {snapshot?.error ? (
         <div className="alert alert-warning classroom-error">
-          <span>{snapshot.error}</span>
-          <button className="btn btn-ghost btn-small" onClick={() => join(source, true)}>
+          <span>{friendlyClassroomError(snapshot.error)}</span>
+          <button className="btn btn-ghost btn-small" onClick={() => void join(source, true, true)}>
             重新进入
           </button>
         </div>
@@ -505,7 +1043,7 @@ export function ClassroomPage() {
       {error ? (
         <div className="alert alert-danger classroom-error">
           <span>{error}</span>
-          <button className="btn btn-ghost btn-small" onClick={() => join(21)}>
+          <button className="btn btn-ghost btn-small" onClick={() => void join(source, false, true)}>
             重试
           </button>
         </div>
@@ -516,14 +1054,30 @@ export function ClassroomPage() {
           <span className="spinner" />
           <p className="muted">{joining ? "正在进入课堂并自动签到…" : "正在加载课堂…"}</p>
         </div>
+      ) : !snapshot ? (
+        <div className="card empty-card classroom-fatal">
+          <h2>暂时无法进入课堂</h2>
+          <p className="muted">{error || "课堂凭证尚未建立。"}</p>
+          <div className="error-actions">
+            <button className="btn btn-primary" onClick={() => void join(source, false, true)}>
+              重新进入课堂
+            </button>
+            <Link className="btn btn-ghost" to="/">
+              返回仪表盘
+            </Link>
+          </div>
+        </div>
       ) : (
         <div className="classroom-grid">
           <section className="card ppt-card">
             <div className="ppt-card-head">
               <div>
-                <h2>{snapshot?.presentation_title || "课堂 PPT"}</h2>
+                <h2>{snapshot.presentation_title || "课堂 PPT"}</h2>
                 <p className="muted small">
-                  {slides.length > 0 ? `${currentIndex + 1} / ${slides.length}` : "等待 PPT 数据"}
+                  {slides.length > 0
+                    ? `第 ${currentSlide?.index ?? 0} 页 · 共 ${slides.length} 页`
+                    : "等待 PPT 数据"}
+                  {teacherIndex > 0 ? ` · 老师在第 ${teacherIndex} 页` : ""}
                 </p>
               </div>
               <div className="ppt-head-actions">
@@ -532,27 +1086,104 @@ export function ClassroomPage() {
                     跟随课堂
                   </button>
                 ) : null}
-                <button className="icon-btn" onClick={toggleFullscreen} title="全屏" aria-label="全屏">
+                <button
+                  className="icon-btn"
+                  onClick={() => void toggleFullscreen()}
+                  title="全屏"
+                  aria-label="全屏"
+                >
                   <ExpandIcon size={18} />
                 </button>
               </div>
             </div>
 
-            <div className="ppt-stage" ref={stageRef}>
+            <div
+              className={`ppt-stage${zoom > 1 ? " zoomed" : ""}`}
+              ref={stageRef}
+              style={stageStyle}
+              onTouchStart={(event) => {
+                const touch = event.touches[0];
+                (event.currentTarget as HTMLElement).dataset.touchX = String(touch.clientX);
+                (event.currentTarget as HTMLElement).dataset.touchY = String(touch.clientY);
+              }}
+              onTouchEnd={(event) => {
+                const element = event.currentTarget as HTMLElement;
+                const startX = Number(element.dataset.touchX || 0);
+                const startY = Number(element.dataset.touchY || 0);
+                if (!startX && !startY) return;
+                const touch = event.changedTouches[0];
+                const dx = touch.clientX - startX;
+                const dy = touch.clientY - startY;
+                if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                  moveSlide(dx < 0 ? 1 : -1);
+                }
+              }}
+            >
               {currentSlide && !imageError ? (
                 <img
+                  key={`${currentSlide.image_url}-${imageRetry}`}
                   className="ppt-image"
                   src={currentSlide.image_url}
                   alt={`第 ${currentSlide.index} 页`}
                   onError={() => setImageError(true)}
                   draggable={false}
+                  style={
+                    zoom > 1
+                      ? {
+                          width: `${zoom * 100}%`,
+                          maxWidth: "none",
+                          maxHeight: "none",
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <div className="ppt-placeholder">
                   <span className="spinner" />
                   <p>{imageError ? "PPT 图片加载失败" : "等待 PPT 加载…"}</p>
+                  {imageError ? (
+                    <button
+                      className="btn btn-ghost btn-small"
+                      onClick={() => {
+                        setImageError(false);
+                        setImageRetry((value) => value + 1);
+                      }}
+                    >
+                      重试本页
+                    </button>
+                  ) : null}
                 </div>
               )}
+              <div className="ppt-stage-tools" aria-label="课件缩放">
+                <button
+                  className="ppt-tool"
+                  onClick={() => setZoom((value) => Math.max(1, Number((value - 0.25).toFixed(2))))}
+                  disabled={zoom <= 1}
+                  aria-label="缩小"
+                >
+                  <ZoomOutIcon size={17} />
+                </button>
+                <button
+                  className="ppt-tool"
+                  onClick={() => setZoom((value) => Math.min(2.5, Number((value + 0.25).toFixed(2))))}
+                  disabled={zoom >= 2.5}
+                  aria-label="放大"
+                >
+                  <ZoomInIcon size={17} />
+                </button>
+                {zoom > 1 ? (
+                  <button className="ppt-tool" onClick={() => setZoom(1)} aria-label="重置缩放">
+                    1×
+                  </button>
+                ) : null}
+                <button
+                  className="ppt-tool ppt-exit-fullscreen"
+                  onClick={() => void toggleFullscreen()}
+                  aria-label="退出全屏"
+                >
+                  ×
+                </button>
+              </div>
               <button
                 className="ppt-nav ppt-nav-prev"
                 onClick={() => moveSlide(-1)}
@@ -571,29 +1202,45 @@ export function ClassroomPage() {
               </button>
             </div>
 
-            {slides.length > 1 ? (
-              <div className="ppt-thumbs" aria-label="PPT 页面">
-                {slides.map((slide) => (
-                  <button
-                    key={slide.index}
-                    className={`ppt-thumb${slide.index === currentSlide?.index ? " active" : ""}`}
-                    onClick={() => goToSlide(slide)}
-                    aria-label={`第 ${slide.index} 页`}
-                  >
-                    <img src={slide.thumbnail_url} alt="" loading="lazy" />
-                    {slide.has_problem ? <span className="ppt-thumb-dot" /> : null}
-                  </button>
-                ))}
+            <div className="ppt-toolbar">
+              <div className="ppt-jump">
+                <input
+                  className="input input-small"
+                  inputMode="numeric"
+                  value={pageJump}
+                  onChange={(event) => setPageJump(event.target.value.replace(/[^0-9]/g, ""))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") jumpToPage();
+                  }}
+                  placeholder="页码"
+                  aria-label="跳转到页码"
+                />
+                <button className="btn btn-ghost btn-small" onClick={jumpToPage} disabled={slides.length === 0}>
+                  跳转
+                </button>
               </div>
-            ) : null}
+              <button
+                className="btn btn-ghost btn-small"
+                onClick={followTeacher}
+                disabled={teacherIndex <= 0}
+              >
+                跟随老师
+              </button>
+            </div>
+
+            <SlideThumbs slides={slides} currentIndex={currentIndex} onSelect={goToSlide} />
           </section>
 
-          <aside className="card problem-card">
+          <aside className={`card problem-card${sheetOpen ? " mobile-open" : ""}`}>
             <div className="problem-card-head">
               <div>
                 <h2>课堂题目</h2>
                 <p className="muted small">
-                  {active ? `${typeLabel(active.problemType)} · ${active.score > 0 ? `${active.score} 分` : "进行中"}` : "等待老师发布"}
+                  {active
+                    ? `${typeLabel(active.problemType)}${
+                        active.score > 0 ? ` · ${active.score} 分` : ""
+                      }${active.published === false ? " · 仅预览" : ""}`
+                    : "等待老师发布"}
                 </p>
               </div>
               <div className="problem-head-actions">
@@ -602,9 +1249,15 @@ export function ClassroomPage() {
                     className="btn btn-ghost btn-small"
                     onClick={() => setFocusedProblemId(null)}
                   >
-                    返回当前题
+                    回到当前题
                   </button>
                 ) : null}
+                <button
+                  className="btn btn-ghost btn-small problem-sheet-close"
+                  onClick={() => setSheetOpen(false)}
+                >
+                  收起
+                </button>
                 {active && remainingMs !== null ? (
                   <span className={`countdown${isLate ? " late" : ""}`}>
                     <TimerIcon size={15} />
@@ -614,20 +1267,126 @@ export function ClassroomPage() {
               </div>
             </div>
 
+            {newProblemId && newProblemId !== active?.problemId ? (
+              <button
+                className="new-problem-banner"
+                onClick={() => {
+                  const problem = problemMap.get(newProblemId);
+                  if (problem) selectProblem(problem);
+                }}
+              >
+                有新题发布，点击查看
+              </button>
+            ) : null}
+
+            <div className="problem-inbox">
+              <button
+                className="problem-inbox-toggle"
+                onClick={() => setInboxOpen((value) => !value)}
+                aria-expanded={inboxOpen}
+              >
+                <span>题目列表 · {allProblems.length}</span>
+                <span className="muted small">
+                  {publishedProblems.length} 已发布
+                  {previewProblems.length > 0 ? ` · ${previewProblems.length} 未发布` : ""}
+                </span>
+                <ChevronRightIcon
+                  size={15}
+                  className={inboxOpen ? "problem-inbox-chevron open" : "problem-inbox-chevron"}
+                />
+              </button>
+              {inboxOpen ? (
+                <div className="problem-inbox-scroll">
+                  {renderProblemList(publishedProblems, "还没有已发布的题目。")}
+                  {previewProblems.length > 0 ? (
+                    <div className="problem-preview-section">
+                      <div className="problem-preview-head">
+                        <span>课件题目预览</span>
+                        <span className="badge badge-muted">未发布</span>
+                      </div>
+                      <p className="muted small">
+                        这些题附在课件里，老师尚未发布；可以提前看题，发布后才能作答。
+                      </p>
+                      {renderProblemList(previewProblems, "")}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
             {!active ? (
               <div className="problem-empty">
                 <p className="muted">老师发布题目后，这里会出现答题面板。</p>
               </div>
             ) : (
               <div className="problem-content">
-                {active.submitted ? (
-                  <span className={`badge ${active.submitted.late ? "badge-warning" : "badge-success"}`}>
-                    {active.submitted.late ? "已补交" : "已提交"}
-                  </span>
+                <div className="problem-status-row">
+                  {activeSubmitted ? (
+                    <span className={`badge ${activeSubmitted.late ? "badge-warning" : "badge-success"}`}>
+                      {activeSubmitted.late ? "已补交" : "已提交"}
+                    </span>
+                  ) : active.published === false ? (
+                    <span className="badge badge-muted">未发布 · 预览</span>
+                  ) : (
+                    <span className="badge badge-info">待作答</span>
+                  )}
+                  {activeDraft ? (
+                    <span className="draft-indicator">
+                      草稿已保存
+                      {new Date(activeDraft.updatedAt).toLocaleTimeString("zh-CN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  ) : null}
+                </div>
+                {activeSubmitted ? (
+                  <p className="muted small problem-submit-meta">
+                    {new Date(activeSubmitted.at).toLocaleString("zh-CN")}
+                    {activeSubmitted.attempt
+                      ? ` · 第 ${activeSubmitted.attempt} 次提交`
+                      : ""}
+                  </p>
                 ) : null}
-                <p className="problem-body">{active.body}</p>
 
-                {active.problemType === 1 || active.problemType === 3 || active.problemType === 2 ? (
+                {active.last_attempt && !active.last_attempt.success && !activeSubmitted ? (
+                  <div className="alert alert-warning problem-attempt-error">
+                    上次提交失败：{active.last_attempt.message || "上游未接受答案"}
+                  </div>
+                ) : null}
+                {active.last_attempt && !active.last_attempt.success && activeSubmitted ? (
+                  <p className="muted small">上次重试失败，已保留之前成功的提交。</p>
+                ) : null}
+                {active.published === false ? (
+                  <div className="alert alert-info problem-preview-note">
+                    本题尚未发布，当前只能预览，不能提交。老师发布后会出现在“已发布”列表并自动解锁作答。
+                  </div>
+                ) : null}
+
+                <RichText
+                  html={active.body || "（题干为空，可能是一道图片题）"}
+                  className="problem-body"
+                  imageProxy={proxyImage}
+                  onImageClick={setPreviewImage}
+                />
+
+                {active.images && active.images.length > 0 ? (
+                  <div className="problem-images">
+                    {active.images.map((image) => (
+                      <button
+                        key={image}
+                        type="button"
+                        className="problem-image"
+                        onClick={() => setPreviewImage(image)}
+                        title="查看原图"
+                      >
+                        <img src={proxyImage(image)} alt="题目配图" loading="lazy" />
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                {[1, 2, 3].includes(active.problemType) ? (
                   <div className="problem-options">
                     {active.options.map((option) => {
                       const selected = answer.includes(option.key);
@@ -636,12 +1395,22 @@ export function ClassroomPage() {
                           key={option.key}
                           type="button"
                           className={`problem-option${selected ? " selected" : ""}`}
-                          onClick={() => toggleChoice(option.key)}
+                          onClick={() => updateChoice(
+                            active.problemType === 2
+                              ? selected
+                                ? answer.filter((item) => item !== option.key)
+                                : [...answer, option.key]
+                              : [option.key],
+                          )}
+                          disabled={formLocked}
                         >
                           <span className={`option-marker${active.problemType === 2 ? " square" : ""}`}>
                             {selected ? "✓" : option.key}
                           </span>
-                          <span>{option.value}</span>
+                          <RichText html={option.value} inline className="option-value" />
+                          {option.image ? (
+                            <img className="option-image" src={proxyImage(option.image)} alt="" />
+                          ) : null}
                         </button>
                       );
                     })}
@@ -660,8 +1429,10 @@ export function ClassroomPage() {
                             const next = [...answer];
                             next[index] = event.target.value;
                             setAnswer(next);
+                            persistDraft({ choice: next, text: textAnswer });
                           }}
                           placeholder={`请输入第 ${blank.num} 空的答案`}
+                          disabled={formLocked}
                         />
                       </label>
                     ))}
@@ -674,42 +1445,93 @@ export function ClassroomPage() {
                     <textarea
                       className="input answer-textarea"
                       value={textAnswer}
-                      onChange={(event) => setTextAnswer(event.target.value)}
+                      onChange={(event) => updateText(event.target.value)}
                       placeholder="请输入答案"
                       rows={6}
+                      disabled={formLocked}
                     />
                   </label>
                 ) : null}
 
-                {isLate ? (
+                {active.problemType > 5 || active.problemType < 1 ? (
+                  <div className="alert alert-warning">
+                    当前题型（{active.problemType}）暂不支持在网页端作答，请到雨课堂官方客户端完成。
+                  </div>
+                ) : null}
+
+                {isLate && active.published !== false ? (
                   <div className="alert alert-warning problem-late">
                     倒计时已结束，可在课堂结束前继续提交；提交将通过补交接口发送。
                   </div>
-                ) : remainingMs === null ? (
+                ) : remainingMs === null && active.published !== false ? (
                   <p className="muted small">本题未设置倒计时。</p>
                 ) : null}
 
-                <button
-                  className={`btn btn-primary btn-block${isLate ? " late-submit" : ""}`}
-                  onClick={requestSubmit}
-                  disabled={busy || snapshot?.lesson_finished}
-                >
-                  {busy ? <span className="spinner small" /> : null}
-                  {busy
-                    ? "提交中…"
-                    : isLate
-                      ? active.submitted
-                        ? "再次补交"
-                        : "超时补交"
-                      : active.submitted
-                        ? "再次提交"
-                        : "提交答案"}
-                </button>
+                {activeSubmitted && !editingSubmitted ? (
+                  <button
+                    className="btn btn-ghost btn-block"
+                    onClick={() => setEditingSubmitted(true)}
+                    disabled={!canAnswer || Boolean(snapshot?.lesson_finished)}
+                  >
+                    修改答案
+                  </button>
+                ) : null}
+
+                {showSubmit ? (
+                  <button
+                    className={`btn btn-primary btn-block${isLate ? " late-submit" : ""}`}
+                    onClick={requestSubmit}
+                    disabled={formLocked || !showSubmit}
+                  >
+                    {busy ? <span className="spinner small" /> : null}
+                    {busy
+                      ? "提交中…"
+                      : isLate
+                        ? activeSubmitted
+                          ? "再次补交"
+                          : "超时补交"
+                        : activeSubmitted
+                          ? "重新提交"
+                          : "提交答案"}
+                  </button>
+                ) : null}
+                {activeDraft ? (
+                  <button className="btn btn-ghost btn-block btn-small" onClick={clearActiveDraft}>
+                    清除本题草稿
+                  </button>
+                ) : null}
               </div>
             )}
           </aside>
         </div>
       )}
+
+      {snapshot && allProblems.length > 0 && sheetOpen === false ? (
+        <div className="mobile-question-bar">
+          <button className="mobile-question-main" onClick={() => setSheetOpen(true)}>
+            <span className="mobile-question-label">
+              {active ? typeLabel(active.problemType) : "课堂题目"}
+            </span>
+            <span className="mobile-question-title">
+              {active
+                ? active.body.replace(/<[^>]+>/g, " ").slice(0, 34) || "图片题"
+                : `${allProblems.length} 道题`}
+            </span>
+          </button>
+          {active && remainingMs !== null ? (
+            <span className={`countdown${isLate ? " late" : ""}`}>
+              <TimerIcon size={15} />
+              {isLate ? "已超时" : formatCountdown(remainingMs)}
+            </span>
+          ) : null}
+          <button className="btn btn-primary btn-small" onClick={() => setSheetOpen(true)}>
+            {active?.published === false ? "预览" : activeSubmitted ? "查看" : "答题"}
+          </button>
+        </div>
+      ) : null}
+      {sheetOpen ? (
+        <div className="sheet-backdrop" onClick={() => setSheetOpen(false)} aria-hidden="true" />
+      ) : null}
 
       {snapshot && snapshot.timeline.length > 0 ? (
         <section className="card classroom-timeline">
@@ -726,7 +1548,10 @@ export function ClassroomPage() {
                   key={`${event.dt}-${event.type}-${index}`}
                   className={`timeline-item${event.si ? " clickable" : ""}`}
                   onClick={() => {
-                    if (event.problemId) setFocusedProblemId(event.problemId);
+                    if (event.problemId) {
+                      const problem = problemMap.get(event.problemId);
+                      if (problem) selectProblem(problem);
+                    }
                     if (event.si) {
                       setFollowing(false);
                       setViewIndex(event.si);
@@ -740,6 +1565,19 @@ export function ClassroomPage() {
               ))}
           </div>
         </section>
+      ) : null}
+
+      {previewImage ? (
+        <div className="image-lightbox" onClick={() => setPreviewImage(null)}>
+          <button
+            className="image-lightbox-close"
+            onClick={() => setPreviewImage(null)}
+            aria-label="关闭原图"
+          >
+            ×
+          </button>
+          <img src={proxyImage(previewImage)} alt="题目原图" onClick={(event) => event.stopPropagation()} />
+        </div>
       ) : null}
 
       <Modal
@@ -764,7 +1602,7 @@ export function ClassroomPage() {
               className="btn btn-primary"
               onClick={() => {
                 setDynamicPrompt(false);
-                void join(46, true);
+                void join(46, true, true);
               }}
             >
               使用 source=46 签到
@@ -779,13 +1617,22 @@ export function ClassroomPage() {
       <Modal
         open={latePrompt}
         title="倒计时已结束"
-        onClose={() => setLatePrompt(false)}
+        onClose={() => {
+          setLatePrompt(false);
+          setPendingSubmission(null);
+        }}
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => setLatePrompt(false)}>
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setLatePrompt(false);
+                setPendingSubmission(null);
+              }}
+            >
               取消
             </button>
-            <button className="btn btn-primary" onClick={() => void doSubmit()} disabled={busy}>
+            <button className="btn btn-primary" onClick={confirmLate} disabled={busy}>
               {busy ? "提交中…" : "确认补交"}
             </button>
           </>
@@ -793,6 +1640,34 @@ export function ClassroomPage() {
       >
         <p className="dynamic-qr-text">将使用补交接口提交答案，是否继续？</p>
         <p className="muted small">课堂结束后将不能再补交。</p>
+      </Modal>
+
+      <Modal
+        open={resubmitPrompt}
+        title="重新提交"
+        onClose={() => {
+          setResubmitPrompt(false);
+          setPendingSubmission(null);
+        }}
+        footer={
+          <>
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setResubmitPrompt(false);
+                setPendingSubmission(null);
+              }}
+            >
+              取消
+            </button>
+            <button className="btn btn-primary" onClick={confirmResubmit} disabled={busy}>
+              继续提交
+            </button>
+          </>
+        }
+      >
+        <p className="dynamic-qr-text">这道题已经提交过，重新提交会覆盖上一次答案。</p>
+        <p className="muted small">如果只是修改草稿，可以先取消，内容仍会保存在本机。</p>
       </Modal>
     </div>
   );

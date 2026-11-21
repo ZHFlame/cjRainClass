@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # 雨课堂题目类型：1 单选/判断，2 多选，3 投票，4 填空，5 简答。
@@ -25,11 +26,53 @@ def as_timestamp_ms(value: Any) -> int | None:
     return number
 
 
+def _image_urls_from(value: Any) -> list[str]:
+    """从可能出现的图片字段里提取 URL，兼容字符串/对象/数组三种形态。"""
+    urls: list[str] = []
+
+    def add(item: Any) -> None:
+        if isinstance(item, str):
+            text = item.strip()
+            if text.startswith("//"):
+                text = f"https:{text}"
+            if text.startswith(("http://", "https://")):
+                urls.append(text)
+            return
+        if isinstance(item, dict):
+            for key in ("pic", "url", "src", "image", "thumb", "thumbnail"):
+                if key in item:
+                    add(item[key])
+        elif isinstance(item, (list, tuple)):
+            for child in item:
+                add(child)
+
+    add(value)
+    return urls
+
+
+def _option_image(option: dict[str, Any]) -> str | None:
+    for key in ("pic", "image", "img", "src", "url"):
+        value = option.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, dict):
+            nested = _image_urls_from(value)
+            if nested:
+                return nested[0]
+    return None
+
+
 def sanitize_problem(raw: Any) -> dict[str, Any] | None:
     """只保留答题所需的字段，绝不把正确答案/解析带到浏览器。"""
     if not isinstance(raw, dict):
         return None
-    problem_id = raw.get("problemId") or raw.get("problem_id") or raw.get("id")
+    problem_id = (
+        raw.get("problemId")
+        or raw.get("problem_id")
+        or raw.get("prob")
+        or raw.get("sid")
+        or raw.get("id")
+    )
     if problem_id in (None, ""):
         return None
     try:
@@ -37,7 +80,7 @@ def sanitize_problem(raw: Any) -> dict[str, Any] | None:
     except (TypeError, ValueError):
         problem_type = 0
 
-    options: list[dict[str, str]] = []
+    options: list[dict[str, Any]] = []
     for option in raw.get("options") or []:
         if not isinstance(option, dict):
             continue
@@ -45,31 +88,66 @@ def sanitize_problem(raw: Any) -> dict[str, Any] | None:
         value = option.get("value")
         if key in (None, ""):
             continue
-        options.append({"key": str(key), "value": str(value or "")})
+        item: dict[str, Any] = {"key": str(key), "value": str(value or "")}
+        image = _option_image(option)
+        if image:
+            item["image"] = image
+        options.append(item)
 
     blanks: list[dict[str, Any]] = []
     for blank in raw.get("blanks") or []:
         if not isinstance(blank, dict):
             continue
+        try:
+            num = int(blank.get("num") or len(blanks) + 1)
+        except (TypeError, ValueError):
+            num = len(blanks) + 1
+        try:
+            score = int(blank.get("score") or 0)
+        except (TypeError, ValueError):
+            score = 0
         blanks.append(
             {
-                "num": int(blank.get("num") or len(blanks) + 1),
-                "score": int(blank.get("score") or 0),
+                "num": num,
+                "score": score,
                 "caseSensitive": bool(blank.get("caseSensitive")),
                 "fuzzyMatch": bool(blank.get("fuzzyMatch")),
             }
         )
 
-    return {
+    images: list[str] = []
+    for key in ("pic", "pics", "image", "images", "attachment", "attachments"):
+        images.extend(_image_urls_from(raw.get(key)))
+    # 题干 HTML 里的 <img> 由前端安全渲染；这里额外提取一份，用于题图预览/灯箱。
+    body = str(raw.get("body") or "")
+    if "<img" in body.lower():
+        for match in re.findall(r"""<img[^>]+src=["']([^"']+)["']""", body, re.I):
+            if match.startswith("//"):
+                match = f"https:{match}"
+            if match.startswith(("http://", "https://")):
+                images.append(match)
+    deduped_images: list[str] = []
+    for image in images:
+        if image not in deduped_images:
+            deduped_images.append(image)
+
+    try:
+        score = int(raw.get("score") or 0)
+    except (TypeError, ValueError):
+        score = 0
+    result: dict[str, Any] = {
         "problemId": str(problem_id),
         "problemType": problem_type,
-        "body": str(raw.get("body") or ""),
-        "score": int(raw.get("score") or 0),
+        "body": body,
+        "score": score,
         "options": options,
         "blanks": blanks,
         "pollingCount": raw.get("pollingCount"),
         "dt": as_timestamp_ms(raw.get("dt")),
     }
+    if deduped_images:
+        result["images"] = deduped_images
+    return result
 
 
 def normalize_presentation(data: Any) -> dict[str, Any]:

@@ -11,6 +11,7 @@ class ClassroomJoinRequest(BaseModel):
     classroom_name: str = Field(default="", max_length=255)
     source: Literal[21, 46] = 21
     refresh: bool = False
+    restart: bool = False
 
 
 class ClassroomAnswerRequest(BaseModel):

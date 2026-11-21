@@ -280,6 +280,9 @@ run_checks() {
       "$VENV/bin/python" -m pytest
   )
 
+  info "运行前端单元测试…"
+  (cd "$FRONTEND_DIR" && npm test)
+
   info "检查前端类型并构建…"
   (cd "$FRONTEND_DIR" && npm run build)
 

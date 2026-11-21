@@ -1899,6 +1899,12 @@ ul {
   background: #0b0f16;
 }
 
+.ppt-stage.zoomed {
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
 .ppt-stage:fullscreen {
   width: 100vw;
   height: 100vh;
@@ -1972,6 +1978,8 @@ ul {
 
 .ppt-thumb {
   position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: 92px 58px;
   flex: 0 0 92px;
   width: 92px;
   height: 58px;
@@ -2278,4 +2286,581 @@ ul {
 
 .lesson-title-link:hover {
   color: var(--primary);
+}
+
+/* ---------- classroom 2.0: rich text / inbox / mobile sheet ---------- */
+
+.rich-text {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.rich-inline {
+  display: inline;
+  white-space: normal;
+}
+
+.rich-text p,
+.rich-text div,
+.rich-text section,
+.rich-text article,
+.rich-text blockquote {
+  margin: 0 0 8px;
+}
+
+.rich-text p:last-child,
+.rich-text div:last-child,
+.rich-text blockquote:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text ul,
+.rich-text ol {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+}
+
+.rich-text pre {
+  margin: 6px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.rich-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-family: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.rich-text pre code {
+  padding: 0;
+  background: none;
+}
+
+.rich-text annotation {
+  display: none;
+}
+
+.rich-text table {
+  width: 100%;
+  margin: 6px 0;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.rich-text td,
+.rich-text th {
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rich-image-button {
+  display: inline-block;
+  max-width: 100%;
+  margin: 6px 6px 6px 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  vertical-align: top;
+}
+
+.rich-image-button img,
+.rich-text img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.problem-body {
+  display: block;
+}
+
+.problem-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.problem-image {
+  width: 88px;
+  height: 66px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.problem-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.option-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.option-image {
+  width: 64px;
+  max-height: 48px;
+  object-fit: contain;
+  border-radius: 5px;
+  background: #fff;
+}
+
+.problem-option:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
+.problem-option:disabled:hover {
+  border-color: var(--line);
+}
+
+.problem-status-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.draft-indicator {
+  font-size: 11.5px;
+  color: var(--success);
+}
+
+.problem-attempt-error,
+.problem-preview-note {
+  font-size: 12.5px;
+}
+
+.problem-inbox {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.problem-inbox-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.problem-inbox-toggle .muted {
+  margin-left: auto;
+  font-weight: 500;
+}
+
+.problem-inbox-chevron {
+  transition: transform 0.16s ease;
+  flex: 0 0 auto;
+}
+
+.problem-inbox-chevron.open {
+  transform: rotate(90deg);
+}
+
+.problem-inbox-scroll {
+  max-height: 270px;
+  overflow-y: auto;
+  padding: 0 10px 10px;
+}
+
+.problem-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.problem-inbox-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.problem-inbox-item:hover {
+  border-color: var(--primary);
+}
+
+.problem-inbox-item.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.problem-inbox-item.preview {
+  background: var(--warning-soft);
+}
+
+.problem-inbox-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.problem-inbox-title {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.problem-inbox-body {
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.problem-inbox-status {
+  flex: 0 0 auto;
+  font-size: 10px;
+}
+
+.problem-preview-section {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line);
+}
+
+.problem-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.problem-preview-section .muted {
+  margin-bottom: 7px;
+  line-height: 1.5;
+}
+
+.problem-list-empty {
+  padding: 5px 2px;
+}
+
+.new-problem-banner {
+  width: calc(100% - 28px);
+  margin: 9px 14px 0;
+  padding: 8px 10px;
+  border: 1px solid #f0c36b;
+  border-radius: 8px;
+  background: var(--warning-soft);
+  color: #7a4d0d;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.ppt-stage-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  z-index: 3;
+}
+
+.ppt-tool {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(9, 13, 21, 0.62);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
+.ppt-tool:disabled {
+  opacity: 0.35;
+}
+
+.ppt-exit-fullscreen {
+  display: none;
+}
+
+.ppt-stage:fullscreen .ppt-exit-fullscreen {
+  display: grid;
+}
+
+.ppt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.ppt-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input-small {
+  width: 68px;
+  min-height: 34px;
+  padding: 5px 8px;
+  text-align: center;
+}
+
+.problem-sheet-close {
+  display: none;
+}
+
+.mobile-question-bar {
+  display: none;
+}
+
+.sheet-backdrop {
+  display: none;
+}
+
+.classroom-fatal {
+  gap: 12px;
+}
+
+.error-screen {
+  padding: 24px;
+}
+
+.error-card {
+  width: min(520px, 100%);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.error-card h1 {
+  font-size: 20px;
+}
+
+.error-detail {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.error-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(3, 6, 12, 0.9);
+}
+
+.image-lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.image-lightbox-close {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 22px;
+}
+
+.problem-card {
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+}
+
+@media (max-width: 900px) {
+  .problem-card {
+    display: none;
+    max-height: none;
+  }
+
+  .problem-card.mobile-open {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 50;
+    max-height: 86vh;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -18px 48px rgba(9, 13, 21, 0.22);
+    overflow-y: auto;
+    animation: sheet-up 0.2s ease-out;
+  }
+
+  .problem-sheet-close {
+    display: inline-flex;
+  }
+
+  .sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: rgba(5, 9, 16, 0.44);
+  }
+
+  .mobile-question-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 40;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 12px 34px rgba(17, 24, 39, 0.16);
+    backdrop-filter: blur(16px);
+  }
+
+  .mobile-question-main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+  }
+
+  .mobile-question-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--primary);
+  }
+
+  .mobile-question-title {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .mobile-question-bar .countdown {
+    font-size: 11.5px;
+    padding: 5px 7px;
+  }
+
+  .classroom-page {
+    padding-bottom: 10px;
+  }
+}
+
+@media (max-width: 860px) {
+  .classroom-immersive .topbar,
+  .classroom-immersive .mobile-nav {
+    display: none;
+  }
+
+  .classroom-immersive .page {
+    padding: calc(12px + env(safe-area-inset-top)) 12px calc(96px + env(safe-area-inset-bottom));
+    max-width: 100%;
+  }
+
+  .classroom-immersive .classroom-head {
+    gap: 10px;
+  }
+
+  .classroom-immersive .classroom-head-main h1 {
+    font-size: 21px;
+  }
+
+  .classroom-immersive .classroom-head-actions {
+    gap: 6px;
+  }
+
+  .classroom-immersive .classroom-head-actions .btn {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .classroom-immersive .classroom-grid {
+    gap: 10px;
+  }
+}
+
+.checkin-note {
+  display: inline-flex;
+  margin-top: 7px;
+  font-size: 10.5px;
 }

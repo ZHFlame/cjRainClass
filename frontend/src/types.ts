@@ -127,6 +127,7 @@ export interface ClassroomSlide {
 export interface ClassroomOption {
   key: string;
   value: string;
+  image?: string | null;
 }
 
 export interface ClassroomBlank {
@@ -136,6 +137,15 @@ export interface ClassroomBlank {
   fuzzyMatch?: boolean;
 }
 
+export interface ClassroomAttempt {
+  late: boolean;
+  success: boolean;
+  at: string;
+  attempt: number;
+  answer: string | string[] | null;
+  message?: string;
+}
+
 export interface ClassroomProblem {
   problemId: string;
   problemType: number;
@@ -143,6 +153,7 @@ export interface ClassroomProblem {
   score: number;
   options: ClassroomOption[];
   blanks: ClassroomBlank[];
+  images?: string[];
   pollingCount?: number | null;
   limit: number;
   dt: number | null;
@@ -150,7 +161,10 @@ export interface ClassroomProblem {
   remaining_ms: number | null;
   late: boolean;
   extended_seconds: number;
-  submitted?: { late: boolean; success: boolean } | null;
+  slide_index?: number | null;
+  published?: boolean;
+  submitted?: ClassroomAttempt | null;
+  last_attempt?: ClassroomAttempt | null;
 }
 
 export interface ClassroomEvent {
@@ -176,15 +190,28 @@ export interface ClassroomSnapshot {
   classroom_id: string;
   course_name: string;
   classroom_name: string;
+  source: number;
   presentation_id: string;
   presentation_title: string;
+  width: number;
+  height: number;
   slide_index: number;
   total_slides: number;
   slides: ClassroomSlide[];
   active_problem: ClassroomProblem | null;
   unlocked_problems: ClassroomProblem[];
+  preview_problems: ClassroomProblem[];
+  latest_problem_id: string | null;
   timeline: ClassroomEvent[];
-  submitted: Record<string, { late: boolean; success: boolean; at: string; attempt: number }>;
+  submitted: Record<string, ClassroomAttempt>;
+  last_attempts: Record<string, ClassroomAttempt>;
+  checkin?: {
+    request_ok: boolean;
+    attend_status: boolean | null;
+    source: number;
+    error_message: string;
+    updated_at: string;
+  } | null;
   server_time_ms: number;
   updated_at: string;
 }

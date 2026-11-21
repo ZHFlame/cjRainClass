@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
+import time
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from PIL import Image, UnidentifiedImageError
 
@@ -20,6 +24,13 @@ log = logging.getLogger("rainclass.classroom")
 
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_PDF_SLIDES = 300
+
+# PPT 图片通常不会变化；进程内缓存可以避免 200+ 张缩略图重复走鉴权/上游请求。
+_IMAGE_CACHE_TTL = 30 * 60
+_IMAGE_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_IMAGE_CACHE: OrderedDict[str, tuple[float, bytes, str]] = OrderedDict()
+_IMAGE_CACHE_BYTES = 0
+_IMAGE_CACHE_LOCK = threading.Lock()
 
 
 class ClassroomError(RuntimeError):
@@ -110,12 +121,104 @@ def _validate_image_url(url: str) -> None:
         raise ClassroomError("PPT 图片地址不在白名单内", code="IMAGE_HOST_DENIED")
 
 
+def _cache_lookup(url: str) -> tuple[bytes, str] | None:
+    global _IMAGE_CACHE_BYTES
+    now = time.monotonic()
+    with _IMAGE_CACHE_LOCK:
+        entry = _IMAGE_CACHE.get(url)
+        if entry is None:
+            return None
+        created, content, content_type = entry
+        if now - created > _IMAGE_CACHE_TTL:
+            _IMAGE_CACHE.pop(url, None)
+            _IMAGE_CACHE_BYTES -= len(content)
+            return None
+        _IMAGE_CACHE.move_to_end(url)
+        return content, content_type
+
+
+def _cache_store(url: str, content: bytes, content_type: str) -> None:
+    global _IMAGE_CACHE_BYTES
+    if len(content) > _IMAGE_CACHE_MAX_BYTES:
+        return
+    with _IMAGE_CACHE_LOCK:
+        previous = _IMAGE_CACHE.pop(url, None)
+        if previous is not None:
+            _IMAGE_CACHE_BYTES -= len(previous[1])
+        _IMAGE_CACHE[url] = (time.monotonic(), content, content_type)
+        _IMAGE_CACHE_BYTES += len(content)
+        while _IMAGE_CACHE_BYTES > _IMAGE_CACHE_MAX_BYTES and _IMAGE_CACHE:
+            _, (_, old_content, _) = _IMAGE_CACHE.popitem(last=False)
+            _IMAGE_CACHE_BYTES -= len(old_content)
+
+
+def _looks_like_image(content: bytes) -> bool:
+    return content.startswith(
+        (
+            b"\xff\xd8\xff",  # JPEG
+            b"\x89PNG\r\n\x1a\n",  # PNG
+            b"GIF8",  # GIF
+            b"RIFF",  # WebP (starts RIFF)
+            b"BM",  # BMP
+        )
+    )
+
+
+def _download_image(client, url: str) -> tuple[bytes, str]:
+    current = url
+    for _ in range(4):
+        try:
+            response = client.get(current, timeout=30, follow_redirects=False)
+            response.raise_for_status()
+        except Exception as exc:  # noqa: BLE001
+            raise ClassroomError(f"PPT 图片请求失败：{exc}", code="IMAGE_FETCH") from exc
+        if response.is_redirect:
+            location = response.headers.get("location")
+            if not location:
+                raise ClassroomError("PPT 图片返回空重定向", code="IMAGE_REDIRECT")
+            current = urljoin(current, location)
+            _validate_image_url(current)
+            continue
+        content_type = (
+            response.headers.get("content-type", "image/jpeg")
+            .split(";")[0]
+            .strip()
+            .lower()
+        )
+        if not content_type.startswith("image/") and content_type not in {
+            "application/octet-stream",
+            "binary/octet-stream",
+        }:
+            raise ClassroomError("PPT 地址不是图片", code="IMAGE_TYPE")
+        if len(response.content) > MAX_IMAGE_BYTES:
+            raise ClassroomError("PPT 图片过大", code="IMAGE_TOO_LARGE")
+        if not response.content:
+            raise ClassroomError("PPT 图片为空", code="IMAGE_EMPTY")
+        if not content_type.startswith("image/"):
+            if not _looks_like_image(response.content):
+                raise ClassroomError("PPT 地址不是图片", code="IMAGE_TYPE")
+            content_type = "image/jpeg"
+        return response.content, content_type
+    raise ClassroomError("PPT 图片重定向次数过多", code="IMAGE_REDIRECT")
+
+
 def fetch_images(account_id: int, urls: list[str]) -> list[tuple[bytes, str]]:
     for url in urls:
         _validate_image_url(url)
+
+    cached: dict[str, tuple[bytes, str]] = {}
+    missing: list[str] = []
+    for url in urls:
+        hit = _cache_lookup(url)
+        if hit is not None:
+            cached[url] = hit
+        elif url not in missing:
+            missing.append(url)
+    if not missing:
+        return [cached[url] for url in urls]
+
     settings = get_settings()
     cipher = get_cipher()
-    results: list[tuple[bytes, str]] = []
     with SessionLocal() as db:
         account = db.get(Account, account_id)
         if account is None:
@@ -125,28 +228,17 @@ def fetch_images(account_id: int, urls: list[str]) -> list[tuple[bytes, str]]:
         except CookieCipherError as exc:
             raise ClassroomError(str(exc), code="COOKIE_INVALID") from exc
         try:
-            for url in urls:
-                response = auth.client.get(url, timeout=30, follow_redirects=False)
-                if response.is_redirect:
-                    raise ClassroomError("PPT 图片返回重定向", code="IMAGE_REDIRECT")
-                response.raise_for_status()
-                content_type = (
-                    response.headers.get("content-type", "image/jpeg")
-                    .split(";")[0]
-                    .strip()
-                    .lower()
-                )
-                if not content_type.startswith("image/"):
-                    raise ClassroomError("PPT 地址不是图片", code="IMAGE_TYPE")
-                if len(response.content) > MAX_IMAGE_BYTES:
-                    raise ClassroomError("PPT 图片过大", code="IMAGE_TOO_LARGE")
-                if not response.content:
-                    raise ClassroomError("PPT 图片为空", code="IMAGE_EMPTY")
-                results.append((response.content, content_type))
+            workers = min(4, max(1, len(missing)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                fetched = list(pool.map(lambda item: _download_image(auth.client, item), missing))
+            for url, (content, content_type) in zip(missing, fetched, strict=True):
+                _cache_store(url, content, content_type)
+                cached[url] = (content, content_type)
             # 图片 CDN 不会轮换 Cookie；避免为每张 PPT 写一次数据库。
-            return results
+            return [cached[url] for url in urls]
         finally:
             auth.close()
+
 
 
 def fetch_image(account_id: int, url: str) -> tuple[bytes, str]:

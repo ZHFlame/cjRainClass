@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { api, setCsrfToken } from "./api";
 import type { Me, SetupStatus } from "./types";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { ToastProvider } from "./components/Toast";
 import { SetupPage } from "./pages/SetupPage";
@@ -107,22 +108,24 @@ function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
-        <Layout me={boot.me} onLogout={handleLogout}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/classroom/:accountId/:lessonId" element={<ClassroomPage />} />
-            <Route path="/accounts" element={<AccountsPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            {boot.me.role === "admin" ? (
-              <Route
-                path="/users"
-                element={<UsersPage me={boot.me} onRefreshMe={refreshMe} />}
-              />
-            ) : null}
-            <Route path="/settings" element={<SettingsPage me={boot.me} />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Layout>
+        <ErrorBoundary>
+          <Layout me={boot.me} onLogout={handleLogout}>
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+              <Route path="/classroom/:accountId/:lessonId" element={<ClassroomPage />} />
+              <Route path="/accounts" element={<AccountsPage />} />
+              <Route path="/history" element={<HistoryPage />} />
+              {boot.me.role === "admin" ? (
+                <Route
+                  path="/users"
+                  element={<UsersPage me={boot.me} onRefreshMe={refreshMe} />}
+                />
+              ) : null}
+              <Route path="/settings" element={<SettingsPage me={boot.me} />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Layout>
+        </ErrorBoundary>
       </BrowserRouter>
     </ToastProvider>
   );

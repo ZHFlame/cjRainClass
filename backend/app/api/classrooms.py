@@ -28,7 +28,7 @@ from app.services.classroom import (
     mark_classroom_entered,
     save_credentials,
 )
-from app.services.classroom_rooms import ClassroomManager, RoomCredentials
+from app.services.classroom_rooms import ClassroomManager, ClassroomRoom, RoomCredentials
 from app.services.locks import account_lock
 from app.services.yuketang.errors import (
     CheckinError,
@@ -91,6 +91,7 @@ def _room_credentials(
         ykt_uid=account.ykt_uid,
         bearer_token=bearer,
         lesson_token=lesson_token,
+        source=int(record.source or 21),
     )
 
 
@@ -216,7 +217,23 @@ def _manager(request: Request) -> ClassroomManager:
     return request.app.state.classroom_manager
 
 
-def _submitted_map(user_id: int, account_id: int, lesson_id: str) -> dict:
+async def _room_for_user(
+    request: Request, user: User, account_id: int, lesson_id: str
+) -> ClassroomRoom:
+    """图片等高频请求优先复用内存房间，避免每张图都解密一次凭证。"""
+    room = _manager(request).get(account_id, lesson_id)
+    if room is not None and room.credentials.user_id == user.id:
+        room.touch()
+        return room
+    credentials = await asyncio.to_thread(
+        _credentials_sync, user.id, account_id, lesson_id
+    )
+    room = await _manager(request).ensure(credentials)
+    room.touch()
+    return room
+
+
+def _answer_maps(user_id: int, account_id: int, lesson_id: str) -> tuple[dict, dict]:
     with SessionLocal() as db:
         rows = db.scalars(
             select(ClassroomAnswer)
@@ -227,22 +244,94 @@ def _submitted_map(user_id: int, account_id: int, lesson_id: str) -> dict:
             )
             .order_by(ClassroomAnswer.created_at.asc())
         ).all()
-    result: dict[str, dict] = {}
+    submitted: dict[str, dict] = {}
+    last: dict[str, dict] = {}
     for row in rows:
-        result[row.problem_id] = {
+        if row.success:
+            submitted[row.problem_id] = {
+                "late": row.late,
+                "success": True,
+                "at": row.created_at.isoformat(),
+                "attempt": row.attempt,
+                "answer": _decode_answer(row.answer_json),
+            }
+        last[row.problem_id] = {
             "late": row.late,
             "success": row.success,
             "at": row.created_at.isoformat(),
             "attempt": row.attempt,
+            "answer": _decode_answer(row.answer_json),
+            "message": row.response_message,
         }
-    return result
+    return submitted, last
 
 
-def _merge_submitted(snapshot: dict, submitted: dict) -> dict:
+def _submitted_map(user_id: int, account_id: int, lesson_id: str) -> dict:
+    return _answer_maps(user_id, account_id, lesson_id)[0]
+
+
+def _last_attempt_map(user_id: int, account_id: int, lesson_id: str) -> dict:
+    return _answer_maps(user_id, account_id, lesson_id)[1]
+
+
+def _decode_answer(raw: str | None):
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+
+
+def _merge_submitted(snapshot: dict, submitted: dict, last_attempts: dict) -> dict:
+    # SSE 会把同一个快照对象广播给多个订阅者；这里复制可变层，避免并发合并互相污染。
+    snapshot = dict(snapshot)
+    snapshot["unlocked_problems"] = [
+        dict(problem) for problem in snapshot.get("unlocked_problems") or []
+    ]
+    snapshot["preview_problems"] = [
+        dict(problem) for problem in snapshot.get("preview_problems") or []
+    ]
+    if snapshot.get("active_problem"):
+        snapshot["active_problem"] = dict(snapshot["active_problem"])
     snapshot["submitted"] = submitted
+    snapshot["last_attempts"] = last_attempts
+    for problem in [
+        *(snapshot.get("unlocked_problems") or []),
+        *(snapshot.get("preview_problems") or []),
+    ]:
+        problem_id = str(problem.get("problemId"))
+        # SSE 可能在数据库落库前到达；优先保留房间里刚标记的成功状态。
+        problem["submitted"] = submitted.get(problem_id) or problem.get("submitted")
+        problem["last_attempt"] = last_attempts.get(problem_id) or problem.get("last_attempt")
     active = snapshot.get("active_problem")
     if active:
-        active["submitted"] = submitted.get(str(active.get("problemId")))
+        problem_id = str(active.get("problemId"))
+        active["submitted"] = submitted.get(problem_id) or active.get("submitted")
+        active["last_attempt"] = last_attempts.get(problem_id) or active.get("last_attempt")
+    return snapshot
+
+
+def _checkin_info(user_id: int, account_id: int, lesson_id: str) -> dict | None:
+    with SessionLocal() as db:
+        record = _find_record(db, user_id, account_id, lesson_id)
+        if record is None:
+            return None
+        return {
+            "request_ok": record.request_ok,
+            "attend_status": record.attend_status,
+            "source": record.source,
+            "error_message": record.error_message,
+            "updated_at": record.updated_at.isoformat(),
+        }
+
+
+def _snapshot_with_answers(
+    snapshot: dict, user_id: int, account_id: int, lesson_id: str
+) -> dict:
+    submitted, last_attempts = _answer_maps(user_id, account_id, lesson_id)
+    snapshot = _merge_submitted(snapshot, submitted, last_attempts)
+    snapshot["checkin"] = _checkin_info(user_id, account_id, lesson_id)
     return snapshot
 
 
@@ -383,13 +472,12 @@ async def join_classroom(
     credentials = await asyncio.to_thread(
         _join_sync, user.id, account_id, lesson_id, payload
     )
-    room = await _manager(request).ensure(credentials)
+    room = await _manager(request).ensure(credentials, force=payload.restart)
     room.touch()
     snapshot = room.snapshot()
-    submitted = await asyncio.to_thread(
-        _submitted_map, user.id, account_id, lesson_id
+    return await asyncio.to_thread(
+        _snapshot_with_answers, snapshot, user.id, account_id, lesson_id
     )
-    return _merge_submitted(snapshot, submitted)
 
 
 @router.get("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/state")
@@ -405,10 +493,90 @@ async def classroom_state(
     room = await _manager(request).ensure(credentials)
     room.touch()
     snapshot = room.snapshot()
-    submitted = await asyncio.to_thread(
-        _submitted_map, user.id, account_id, lesson_id
+    return await asyncio.to_thread(
+        _snapshot_with_answers, snapshot, user.id, account_id, lesson_id
     )
-    return _merge_submitted(snapshot, submitted)
+
+
+@router.post("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/refresh")
+async def refresh_classroom(
+    account_id: int,
+    lesson_id: str,
+    request: Request,
+    user: User = Depends(require_csrf),
+) -> dict:
+    credentials = await asyncio.to_thread(
+        _credentials_sync, user.id, account_id, lesson_id
+    )
+    room = await _manager(request).ensure(credentials)
+    room.touch()
+    await room.refresh_presentation()
+    return await asyncio.to_thread(
+        _snapshot_with_answers, room.snapshot(), user.id, account_id, lesson_id
+    )
+
+
+@router.get("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/answers")
+async def classroom_answers(
+    account_id: int,
+    lesson_id: str,
+    user: User = Depends(get_current_user),
+) -> dict:
+    with SessionLocal() as db:
+        rows = list(
+            db.scalars(
+                select(ClassroomAnswer)
+                .where(
+                    ClassroomAnswer.user_id == user.id,
+                    ClassroomAnswer.account_id == account_id,
+                    ClassroomAnswer.lesson_id == lesson_id,
+                )
+                .order_by(ClassroomAnswer.created_at.desc())
+                .limit(200)
+            )
+        )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "problem_id": row.problem_id,
+                "problem_type": row.problem_type,
+                "answer": _decode_answer(row.answer_json),
+                "late": row.late,
+                "success": row.success,
+                "attempt": row.attempt,
+                "message": row.response_message,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.get("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/image")
+async def classroom_content_image(
+    account_id: int,
+    lesson_id: str,
+    url: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+) -> Response:
+    """题干/选项里的图片代理；只允许白名单域名，避免浏览器直连上游。"""
+    await _room_for_user(request, user, account_id, lesson_id)
+    try:
+        content, content_type = await asyncio.to_thread(
+            fetch_image, account_id, url
+        )
+    except ClassroomError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=_detail(exc.code, str(exc)),
+        ) from exc
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.get("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/events")
@@ -435,6 +603,13 @@ async def classroom_events(
                 except TimeoutError:
                     yield ": ping\n\n"
                     continue
+                snapshot = await asyncio.to_thread(
+                    _snapshot_with_answers,
+                    snapshot,
+                    user_id,
+                    account_id,
+                    lesson_id,
+                )
                 yield f"data: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
@@ -527,7 +702,9 @@ async def submit_classroom_answer(
             detail=_detail(exc.code, str(exc)),
         ) from exc
 
-    room.mark_submitted(str(active["problemId"]), late=late, success=True)
+    room.mark_submitted(
+        str(active["problemId"]), late=late, success=True, answer=result
+    )
     answer_id = await asyncio.to_thread(
         _record_answer_sync,
         user_id=user.id,
@@ -560,11 +737,7 @@ async def classroom_slide_image(
     thumb: int = 0,
     user: User = Depends(get_current_user),
 ) -> Response:
-    credentials = await asyncio.to_thread(
-        _credentials_sync, user.id, account_id, lesson_id
-    )
-    room = await _manager(request).ensure(credentials)
-    room.touch()
+    room = await _room_for_user(request, user, account_id, lesson_id)
     url = room.slide_image_url(index, thumb=bool(thumb))
     if not url:
         raise HTTPException(status_code=404, detail="PPT 页面不存在")

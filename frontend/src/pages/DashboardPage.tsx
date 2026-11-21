@@ -43,7 +43,8 @@ export function DashboardPage() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [dynamicPrompt, setDynamicPrompt] = useState<Classroom | null>(null);
 
-  const lessonsInFlight = useRef(false);
+  const lessonsRequestId = useRef(0);
+  const selectedIdRef = useRef<number | null>(null);
   const sessionErrorRef = useRef("");
 
   const selectedAccount = useMemo(
@@ -72,7 +73,14 @@ export function DashboardPage() {
       const history = await api.get<Checkin[]>("/api/checkins?limit=200");
       const map: Record<string, Checkin> = {};
       for (const record of history) {
-        map[checkinKey(record.account_id, record.lesson_id)] = record;
+        const key = checkinKey(record.account_id, record.lesson_id);
+        const previous = map[key];
+        if (
+          !previous ||
+          new Date(record.updated_at).getTime() >= new Date(previous.updated_at).getTime()
+        ) {
+          map[key] = record;
+        }
       }
       setRecords(map);
     } catch {
@@ -82,8 +90,7 @@ export function DashboardPage() {
 
   const loadLessons = useCallback(
     async (accountId: number, silent = false) => {
-      if (lessonsInFlight.current) return;
-      lessonsInFlight.current = true;
+      const requestId = ++lessonsRequestId.current;
       if (!silent) {
         setLoadingLessons(true);
         setError("");
@@ -92,11 +99,23 @@ export function DashboardPage() {
         const response = await api.get<LessonsResponse>(
           `/api/accounts/${accountId}/lessons`,
         );
+        if (
+          requestId !== lessonsRequestId.current ||
+          selectedIdRef.current !== accountId
+        ) {
+          return;
+        }
         setClassrooms(response.classrooms || []);
         setLastUpdated(new Date());
         setError("");
         sessionErrorRef.current = "";
       } catch (err) {
+        if (
+          requestId !== lessonsRequestId.current ||
+          selectedIdRef.current !== accountId
+        ) {
+          return;
+        }
         if (err instanceof ApiError) {
           const expired =
             err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID";
@@ -112,8 +131,9 @@ export function DashboardPage() {
           setError("获取进行中课堂失败");
         }
       } finally {
-        lessonsInFlight.current = false;
-        if (!silent) setLoadingLessons(false);
+        if (requestId === lessonsRequestId.current) {
+          setLoadingLessons(false);
+        }
       }
     },
     [loadAccounts, toast],
@@ -125,6 +145,7 @@ export function DashboardPage() {
   }, [loadAccounts, loadRecords]);
 
   useEffect(() => {
+    selectedIdRef.current = selectedId;
     if (selectedId) loadLessons(selectedId);
     else setClassrooms([]);
   }, [selectedId, loadLessons]);
@@ -387,8 +408,9 @@ export function DashboardPage() {
                           <Link
                             className={`btn ${done ? "btn-primary" : "btn-ghost"}`}
                             to={enterPath}
+                            title={done ? "进入课堂" : "进入课堂时会自动签到"}
                           >
-                            进入课堂
+                            {done ? "进入课堂" : "签到并进入"}
                           </Link>
                         ) : null}
 

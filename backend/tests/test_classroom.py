@@ -264,3 +264,211 @@ def test_short_answer_payload_wraps_content() -> None:
         "videos": [],
     }
     lesson.auth.close()
+
+
+def test_sanitize_problem_keeps_question_images_without_answers() -> None:
+    problem = sanitize_problem(
+        {
+            "prob": "p-img",
+            "problemType": 5,
+            "body": '<p>看图作答</p><img src="//qn-sc0.yuketang.cn/a.png">',
+            "pic": "https://qn-sc0.yuketang.cn/b.png",
+            "pics": [{"pic": "https://qn-sc0.yuketang.cn/c.png"}],
+            "options": [
+                {
+                    "key": "A",
+                    "value": "选项图",
+                    "image": "https://qn-sc0.yuketang.cn/option.png",
+                }
+            ],
+            "answers": ["secret"],
+        }
+    )
+    assert problem is not None
+    assert "answers" not in problem
+    assert problem["problemId"] == "p-img"
+    assert "https://qn-sc0.yuketang.cn/a.png" in problem["images"]
+    assert "https://qn-sc0.yuketang.cn/b.png" in problem["images"]
+    assert "https://qn-sc0.yuketang.cn/c.png" in problem["images"]
+    assert problem["options"][0]["image"].endswith("option.png")
+
+
+def test_room_preview_marks_published_and_unpublished() -> None:
+    manager = SimpleNamespace(
+        settings=SimpleNamespace(upstream_base_url=BASE, upstream_ws_url="")
+    )
+    credentials = RoomCredentials(
+        account_id=1,
+        user_id=1,
+        lesson_id="l1",
+        classroom_id="c1",
+        course_name="测试",
+        classroom_name="测试班",
+        ykt_uid="1001",
+        bearer_token="bearer",
+        lesson_token="lesson",
+        source=46,
+    )
+    room = ClassroomRoom(manager, credentials)
+    room._slides = [
+        {
+            "index": 1,
+            "image": "https://qn-scd1.yuketang.cn/1.png",
+            "thumbnail": "https://qn-scd1.yuketang.cn/1.png",
+            "problem": {"problemId": "q1", "problemType": 1, "body": "已发布", "options": []},
+        },
+        {
+            "index": 2,
+            "image": "https://qn-scd1.yuketang.cn/2.png",
+            "thumbnail": "https://qn-scd1.yuketang.cn/2.png",
+            "problem": {"problemId": "q2", "problemType": 1, "body": "未发布", "options": []},
+        },
+    ]
+    room._slide_index = 1
+    room._unlock_problem("q1", limit=30, dt=1_700_000_000_000)
+    snapshot = room.snapshot()
+    assert snapshot["source"] == 46
+    assert snapshot["width"] == 1280
+    preview = {item["problemId"]: item for item in snapshot["preview_problems"]}
+    assert preview["q1"]["published"] is True
+    assert preview["q2"]["published"] is False
+    assert preview["q2"]["body"] == "未发布"
+    assert snapshot["slides"][0]["image_url"].endswith("/image?v=0")
+
+
+def test_unlock_problem_can_use_payload_outside_presentation() -> None:
+    manager = SimpleNamespace(
+        settings=SimpleNamespace(upstream_base_url=BASE, upstream_ws_url="")
+    )
+    room = ClassroomRoom(
+        manager,
+        RoomCredentials(
+            account_id=1,
+            user_id=1,
+            lesson_id="l1",
+            classroom_id="c1",
+            course_name="测试",
+            classroom_name="测试班",
+            ykt_uid="1001",
+            bearer_token="bearer",
+            lesson_token="lesson",
+        ),
+    )
+    room._initialized = True
+    room._handle_unlock(
+        {
+            "problem": {
+                "prob": "standalone",
+                "problemType": 5,
+                "body": "独立推送的题",
+                "limit": 60,
+                "dt": 1_700_000_000_000,
+            }
+        }
+    )
+    active = room.problem_for_answer("standalone")
+    assert active is not None
+    assert active["body"] == "独立推送的题"
+    assert active["deadline_ms"] == 1_700_000_060_000
+
+
+def test_submitted_map_only_keeps_success_and_answer(client) -> None:
+    from app.api.classrooms import _last_attempt_map, _submitted_map
+    from app.db.models import ClassroomAnswer
+
+    setup_admin(client)
+    cipher = get_cipher()
+    with SessionLocal() as db:
+        account = Account(
+            user_id=1,
+            ykt_uid="1001",
+            name="测试",
+            cookies_enc=cipher.encrypt({"sessionid": "x"}),
+            status="active",
+        )
+        db.add(account)
+        db.flush()
+        db.add(
+            ClassroomAnswer(
+                user_id=1,
+                account_id=account.id,
+                lesson_id="l1",
+                problem_id="q1",
+                problem_type=5,
+                answer_json=json.dumps("成功答案", ensure_ascii=False),
+                late=False,
+                attempt=1,
+                success=True,
+                response_code=0,
+                response_message="ok",
+            )
+        )
+        db.add(
+            ClassroomAnswer(
+                user_id=1,
+                account_id=account.id,
+                lesson_id="l1",
+                problem_id="q1",
+                problem_type=5,
+                answer_json=json.dumps("失败答案", ensure_ascii=False),
+                late=False,
+                attempt=2,
+                success=False,
+                response_code=500,
+                response_message="failed",
+            )
+        )
+        db.commit()
+        account_id = account.id
+
+    submitted = _submitted_map(1, account_id, "l1")
+    assert submitted["q1"]["answer"] == "成功答案"
+    assert submitted["q1"]["attempt"] == 1
+    last = _last_attempt_map(1, account_id, "l1")
+    assert last["q1"]["success"] is False
+    assert last["q1"]["answer"] == "失败答案"
+
+
+def test_snapshot_includes_checkin_state(client) -> None:
+    from app.api.classrooms import _snapshot_with_answers
+    from app.db.models import CheckinRecord
+
+    setup_admin(client)
+    cipher = get_cipher()
+    with SessionLocal() as db:
+        account = Account(
+            user_id=1,
+            ykt_uid="1001",
+            name="测试",
+            cookies_enc=cipher.encrypt({"sessionid": "x"}),
+            status="active",
+        )
+        db.add(account)
+        db.flush()
+        db.add(
+            CheckinRecord(
+                user_id=1,
+                account_id=account.id,
+                lesson_id="l1",
+                classroom_id="c1",
+                request_ok=True,
+                attend_status=True,
+                source=46,
+            )
+        )
+        db.commit()
+        account_id = account.id
+
+    snapshot = _snapshot_with_answers(
+        {
+            "active_problem": None,
+            "unlocked_problems": [],
+            "preview_problems": [],
+        },
+        1,
+        account_id,
+        "l1",
+    )
+    assert snapshot["checkin"]["request_ok"] is True
+    assert snapshot["checkin"]["attend_status"] is True
+    assert snapshot["checkin"]["source"] == 46

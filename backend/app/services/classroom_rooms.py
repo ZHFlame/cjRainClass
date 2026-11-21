@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import ssl
 import time
 import uuid
@@ -10,14 +11,19 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 import truststore
 from websockets.asyncio.client import connect
 
 from app.config import Settings
 from app.services.classroom import fetch_presentation
-from app.services.yuketang.classroom import as_timestamp_ms, normalize_timeline
+from app.services.yuketang.classroom import (
+    PROBLEM_TYPE_LABELS,
+    as_timestamp_ms,
+    normalize_timeline,
+    sanitize_problem,
+)
 
 log = logging.getLogger("rainclass.classroom_room")
 
@@ -35,6 +41,7 @@ class RoomCredentials:
     ykt_uid: str
     bearer_token: str
     lesson_token: str
+    source: int = 21
 
     @property
     def key(self) -> tuple[int, str]:
@@ -67,9 +74,13 @@ class ClassroomRoom:
             "slides": [],
         }
         self._presentation_id = ""
+        self._presentation_revision = 0
         self._slides: list[dict[str, Any]] = []
         self._slide_index = 0
         self._timeline: list[dict[str, Any]] = []
+        self._initialized = False
+        self._notified_problems: set[str] = set()
+        self._notify_tasks: set[asyncio.Task[None]] = set()
         self._unlocked: dict[str, dict[str, Any]] = {}
         self._active_problem: dict[str, Any] | None = None
         self._submitted: dict[str, dict[str, Any]] = {}
@@ -90,6 +101,9 @@ class ClassroomRoom:
 
     async def stop(self) -> None:
         self._closed = True
+        for task in list(self._notify_tasks):
+            task.cancel()
+        self._notify_tasks.clear()
         if self._ws is not None:
             try:
                 await self._ws.close()
@@ -104,11 +118,25 @@ class ClassroomRoom:
             self._task = None
         self._bump()
 
-    async def restart(self, credentials: RoomCredentials) -> None:
+    async def restart(
+        self, credentials: RoomCredentials, *, reset_presentation: bool = False
+    ) -> None:
         self.credentials = credentials
         self._closed = False
         self.status = "connecting"
         self.error = ""
+        if reset_presentation:
+            self._presentation_id = ""
+            self._presentation_revision = 0
+            self._presentation = {
+                "title": "",
+                "width": 1280,
+                "height": 720,
+                "slides": [],
+            }
+            self._slides = []
+            self._slide_index = 0
+            self._active_problem = None
         if self._task is not None:
             self._task.cancel()
             try:
@@ -250,20 +278,46 @@ class ClassroomRoom:
             self._set_slide(target_slide)
         self.status = "live"
         self.error = ""
+        # 首次 hello 里的历史题不触发“新题”通知，避免进课堂时被旧题刷屏。
+        self._initialized = True
+        self._notified_problems.update(self._unlocked)
         self._bump()
 
     def _handle_unlock(self, data: dict[str, Any]) -> None:
         problem = data.get("problem")
         if not isinstance(problem, dict):
             return
-        problem_id = problem.get("prob") or problem.get("sid")
+        raw_problem = (
+            problem.get("problem")
+            if isinstance(problem.get("problem"), dict)
+            else problem
+        )
+        problem_id = (
+            problem.get("prob")
+            or problem.get("sid")
+            or problem.get("problemId")
+            or raw_problem.get("prob")
+            or raw_problem.get("sid")
+            or raw_problem.get("problemId")
+        )
         if problem_id is None:
             return
+        problem_data = sanitize_problem({**raw_problem, "problemId": str(problem_id)})
+        if problem_data and not (
+            problem_data.get("body")
+            or problem_data.get("options")
+            or problem_data.get("blanks")
+        ):
+            problem_data = None
         self._unlock_problem(
             str(problem_id),
-            limit=problem.get("limit"),
-            dt=problem.get("dt"),
+            limit=problem.get("limit") or raw_problem.get("limit"),
+            dt=problem.get("dt") or raw_problem.get("dt"),
+            problem_data=problem_data,
         )
+        if self._initialized and str(problem_id) not in self._notified_problems:
+            self._notified_problems.add(str(problem_id))
+            self._schedule_problem_notification(str(problem_id))
         self._merge_timeline(
             [
                 {
@@ -350,8 +404,8 @@ class ClassroomRoom:
         else:
             self._active_problem = None
 
-    async def _load_presentation(self, presentation_id: str) -> None:
-        if presentation_id == self._presentation_id and self._slides:
+    async def _load_presentation(self, presentation_id: str, *, force: bool = False) -> None:
+        if presentation_id == self._presentation_id and self._slides and not force:
             return
         try:
             data = await asyncio.to_thread(
@@ -367,10 +421,18 @@ class ClassroomRoom:
             return
         self._presentation = data
         self._presentation_id = presentation_id
+        self._presentation_revision += 1
         self._slides = list(data.get("slides") or [])
+        self.error = ""
         if self._slide_index:
             self._set_slide(self._slide_index)
         self._bump()
+
+    async def refresh_presentation(self) -> None:
+        """用户点击“重试课件”时强制重新拉取当前 PPT。"""
+        if not self._presentation_id:
+            return
+        await self._load_presentation(self._presentation_id, force=True)
 
     def _find_problem(self, problem_id: str) -> dict[str, Any] | None:
         for slide in self._slides:
@@ -379,8 +441,15 @@ class ClassroomRoom:
                 return problem
         return None
 
-    def _unlock_problem(self, problem_id: str, *, limit: Any, dt: Any) -> None:
-        problem = self._find_problem(problem_id)
+    def _unlock_problem(
+        self,
+        problem_id: str,
+        *,
+        limit: Any,
+        dt: Any,
+        problem_data: dict[str, Any] | None = None,
+    ) -> None:
+        problem = problem_data or self._find_problem(problem_id)
         meta: dict[str, Any] = {
             "problemId": problem_id,
             "limit": _int_or_none(limit) or 0,
@@ -455,15 +524,108 @@ class ClassroomRoom:
             ]
         )
 
-    def mark_submitted(self, problem_id: str, *, late: bool, success: bool) -> None:
+    def mark_submitted(
+        self,
+        problem_id: str,
+        *,
+        late: bool,
+        success: bool,
+        answer: Any = None,
+    ) -> None:
         self._submitted[str(problem_id)] = {
             "late": late,
             "success": success,
             "at": datetime.now(UTC).isoformat(),
+            "answer": answer,
         }
         if self._active_problem and str(self._active_problem.get("problemId")) == str(problem_id):
             self._active_problem["submitted"] = self._submitted[str(problem_id)]
         self._bump()
+
+    # ---------- preview / notifications ----------
+
+    def preview_problems(self) -> list[dict[str, Any]]:
+        """课件里出现的全部题目，包括尚未发布的题；不包含答案。"""
+        result: dict[str, dict[str, Any]] = {}
+        for slide in self._slides:
+            problem = slide.get("problem")
+            if not isinstance(problem, dict):
+                continue
+            problem_id = str(problem.get("problemId"))
+            if not problem_id or problem_id in result:
+                continue
+            meta = self._unlocked.get(problem_id)
+            if meta:
+                item = self._build_active_problem(meta) or dict(problem)
+            else:
+                item = dict(problem)
+            item["slide_index"] = slide.get("index")
+            item["published"] = bool(meta)
+            item["submitted"] = self._submitted.get(problem_id)
+            result[problem_id] = item
+        # 老师单独推送、但不属于任何课件页的题，也要出现在收件箱里。
+        for problem_id, meta in self._unlocked.items():
+            if problem_id in result:
+                continue
+            item = self._build_active_problem(meta)
+            if item is None:
+                continue
+            item["slide_index"] = None
+            item["published"] = True
+            item["submitted"] = self._submitted.get(problem_id)
+            result[problem_id] = item
+        return list(result.values())
+
+    def _notification_url(self) -> str:
+        params = urlencode(
+            {
+                "classroom_id": self.credentials.classroom_id,
+                "course_name": self.credentials.course_name,
+                "classroom_name": self.credentials.classroom_name,
+            }
+        )
+        return (
+            f"/classroom/{self.credentials.account_id}/"
+            f"{quote(self.credentials.lesson_id, safe='')}?{params}"
+        )
+
+    def _notify_problem_sync(self, problem_id: str) -> None:
+        from app.db.session import SessionLocal
+        from app.services.notifications import notify_user
+
+        meta = self._unlocked.get(problem_id)
+        problem = (meta or {}).get("problem") or {}
+        type_label = PROBLEM_TYPE_LABELS.get(int(problem.get("problemType") or 0), "课堂题")
+        text = re.sub(r"<[^>]+>", "", str(problem.get("body") or "")).strip()
+        text = re.sub(r"\s+", " ", text)[:90]
+        title = f"{self.credentials.course_name or '课堂'} 有新题"
+        body = f"{type_label}：{text}" if text else f"{type_label}已发布，点击进入作答。"
+        try:
+            with SessionLocal() as db:
+                notify_user(
+                    db,
+                    self.credentials.user_id,
+                    type="classroom_problem",
+                    title=title,
+                    body=body,
+                    url=self._notification_url(),
+                    related_account_id=self.credentials.account_id,
+                )
+        except Exception:  # noqa: BLE001
+            log.exception(
+                "课堂新题通知失败 lesson=%s problem=%s",
+                self.credentials.lesson_id,
+                problem_id,
+            )
+
+    def _schedule_problem_notification(self, problem_id: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(asyncio.to_thread(self._notify_problem_sync, problem_id))
+        self._notify_tasks.add(task)
+        task.add_done_callback(self._notify_tasks.discard)
 
     def _bump(self) -> None:
         self._version += 1
@@ -498,11 +660,14 @@ class ClassroomRoom:
             f"/api/accounts/{self.credentials.account_id}"
             f"/lessons/{self.credentials.lesson_id}/classroom/slides"
         )
+        query = f"?v={self._presentation_revision}"
+        if self._presentation_id:
+            query += f"&p={quote(self._presentation_id, safe='')}"
         slides = [
             {
                 "index": slide.get("index"),
-                "image_url": f"{base}/{slide.get('index')}/image",
-                "thumbnail_url": f"{base}/{slide.get('index')}/image?thumb=1",
+                "image_url": f"{base}/{slide.get('index')}/image{query}",
+                "thumbnail_url": f"{base}/{slide.get('index')}/image{query}&thumb=1",
                 "has_problem": bool(slide.get("problem")),
             }
             for slide in self._slides
@@ -517,6 +682,7 @@ class ClassroomRoom:
                 active = dict(self._active_problem)
             if active and self._active_problem.get("submitted"):
                 active["submitted"] = self._active_problem["submitted"]
+        latest_problem_id = next(reversed(self._unlocked), None) if self._unlocked else None
         return {
             "instance_id": self.instance_id,
             "version": self._version,
@@ -529,13 +695,18 @@ class ClassroomRoom:
             "classroom_id": self.credentials.classroom_id,
             "course_name": self.credentials.course_name,
             "classroom_name": self.credentials.classroom_name,
+            "source": self.credentials.source,
             "presentation_id": self._presentation_id,
             "presentation_title": self._presentation.get("title") or "",
+            "width": self._presentation.get("width") or 1280,
+            "height": self._presentation.get("height") or 720,
             "slide_index": self._slide_index,
             "total_slides": len(self._slides),
             "slides": slides,
             "active_problem": active,
             "unlocked_problems": self.unlocked_problems(),
+            "preview_problems": self.preview_problems(),
+            "latest_problem_id": latest_problem_id,
             "timeline": self._timeline[-100:],
             "server_time_ms": _now_ms(),
             "updated_at": datetime.now(UTC).isoformat(),
@@ -580,13 +751,17 @@ class ClassroomManager:
         if self._cleanup_task is None:
             self._cleanup_task = asyncio.create_task(self._cleanup_loop())
 
-    async def ensure(self, credentials: RoomCredentials) -> ClassroomRoom:
+    async def ensure(
+        self, credentials: RoomCredentials, *, force: bool = False
+    ) -> ClassroomRoom:
         async with self._lock:
             room = self._rooms.get(credentials.key)
             if room is None:
                 room = ClassroomRoom(self, credentials)
                 self._rooms[credentials.key] = room
                 room.start()
+            elif force:
+                await room.restart(credentials, reset_presentation=True)
             elif (
                 room.credentials.bearer_token != credentials.bearer_token
                 or room.credentials.lesson_token != credentials.lesson_token

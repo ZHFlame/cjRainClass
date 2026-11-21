@@ -15,6 +15,8 @@
 - 签到默认 `source=21`；遇到动态二维码错误时弹窗确认，确认后用 `source=46` 重试。
 - 签到历史、账号会话校验、登录密码修改。
 - **课堂页**：进入课堂时自动签到并获取课堂凭证；在线查看 PPT、导出 PDF；通过 SSE + 轮询同步课堂状态；支持单选/多选/判断/填空/简答，倒计时结束后可在课堂结束前补交。
+- **答题收件箱与草稿**：已发布题、课件内未发布题预览、提交状态、失败尝试、每题本地草稿和未提交离开提醒；手机端用底部答题条/半屏 sheet，不必离开课件。
+- **课件增强**：PPT 图片按 presentation 版本缓存、题干图片白名单代理、全屏内退出、缩放/滑动翻页、失败重试和 230+ 页缩略图懒加载。
 - PWA：可安装到桌面，支持离线应用外壳和移动端底部弹层。
 - 深色模式：跟随系统 / 浅色 / 深色，切换后持久化。
 - 账号 Cookie 每日巡检；失效时写入站内通知，并可通过 Web Push 推送到手机。
@@ -232,6 +234,9 @@ docker compose start app
 ```bash
 cd backend
 YKT_DATA_DIR=$(mktemp -d) ../.venv-backend/bin/python -m pytest
+
+cd ../frontend
+npm test          # Vitest：草稿持久化与安全富文本渲染
 ```
 
 ## API 概览
@@ -260,7 +265,10 @@ YKT_DATA_DIR=$(mktemp -d) ../.venv-backend/bin/python -m pytest
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/state` | 课堂状态轮询快照 |
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/events` | 课堂状态 SSE 推送 |
 | POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom/answers` | 提交答案；超时自动走补交接口 |
-| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/slides/{index}/image` | PPT 图片代理 |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/answers` | 本次课堂作答记录（含失败尝试） |
+| POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom/refresh` | 强制重拉当前课件 |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/image?url=` | 题干/选项图片代理（白名单） |
+| GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/slides/{index}/image` | PPT 图片代理（进程内缓存） |
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/export.pdf` | 导出课堂 PPT 为 PDF |
 | POST | `/api/checkins` | 单课堂签到 |
 | POST | `/api/checkins/{id}/refresh` | 只重新回读考勤，不重复签到 |
