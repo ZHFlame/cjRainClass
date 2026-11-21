@@ -141,3 +141,100 @@ def test_checkin_history_is_scoped_to_user(client: TestClient, monkeypatch) -> N
     history = client.get("/api/checkins").json()
     assert len(history) == 1
     assert history[0]["lesson_id"] == "111"
+
+
+def _create_record(account_id: int, *, request_ok: bool = True, attend=None) -> int:
+    with SessionLocal() as db:
+        record = CheckinRecord(
+            user_id=1,
+            account_id=account_id,
+            classroom_id="26000001",
+            lesson_id="111",
+            course_name="复变函数",
+            classroom_name="上午班",
+            request_ok=request_ok,
+            attend_status=attend,
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        return record.id
+
+
+def test_refresh_attend_state_does_not_resubmit(
+    client: TestClient, monkeypatch
+) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+    record_id = _create_record(account_id, attend=False)
+
+    class RefreshedLesson(SuccessLesson):
+        def checkin_lesson(self, lesson_id):
+            raise AssertionError("重新回读不应提交签到")
+
+        def wait_attend_state(self, classroom_id, lesson_id, **kwargs):
+            return {"found": True, "attend": True}
+
+    _patch(monkeypatch, RefreshedLesson)
+    response = client.post(
+        f"/api/checkins/{record_id}/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["attend_status"] is True
+    assert "考勤已计入" in body["message"]
+
+    with SessionLocal() as db:
+        record = db.get(CheckinRecord, record_id)
+        assert record is not None
+        assert record.attend_status is True
+
+
+def test_refresh_requires_successful_checkin(client: TestClient) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+    record_id = _create_record(account_id, request_ok=False)
+
+    response = client.post(
+        f"/api/checkins/{record_id}/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+
+
+def test_refresh_missing_record(client: TestClient) -> None:
+    csrf = setup_admin(client)
+    response = client.post(
+        "/api/checkins/99999/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 404
+
+
+def test_refresh_session_expired_marks_account(
+    client: TestClient, monkeypatch
+) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+    record_id = _create_record(account_id, attend=False)
+
+    class ExpiredReadback(SuccessLesson):
+        def wait_attend_state(self, classroom_id, lesson_id, **kwargs):
+            raise CheckinError(50000, "session expired")
+
+    _patch(monkeypatch, ExpiredReadback)
+    response = client.post(
+        f"/api/checkins/{record_id}/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "YKT_SESSION_EXPIRED"
+
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        assert account.status == "expired"
+        record = db.get(CheckinRecord, record_id)
+        assert record is not None
+        assert record.error_code == 50000

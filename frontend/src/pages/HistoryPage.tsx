@@ -3,6 +3,7 @@ import { api, ApiError } from "../api";
 import type { Account, Checkin } from "../types";
 import { formatDateTime, shortId } from "../lib/format";
 import { ClockIcon } from "../components/Icons";
+import { useToast } from "../components/Toast";
 
 function statusOf(record: Checkin) {
   if (!record.request_ok) return <span className="badge badge-danger">失败</span>;
@@ -12,11 +13,13 @@ function statusOf(record: Checkin) {
 }
 
 export function HistoryPage() {
+  const toast = useToast();
   const [records, setRecords] = useState<Checkin[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [accountFilter, setAccountFilter] = useState<number | "all">("all");
+  const [refreshingId, setRefreshingId] = useState<number | null>(null);
 
   const accountNames = useMemo(() => {
     const map = new Map<number, string>();
@@ -48,6 +51,29 @@ export function HistoryPage() {
   const filtered = accountFilter === "all"
     ? records
     : records.filter((record) => record.account_id === accountFilter);
+
+  async function handleRefresh(record: Checkin) {
+    setRefreshingId(record.id);
+    try {
+      const updated = await api.post<Checkin>(`/api/checkins/${record.id}/refresh`);
+      setRecords((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      toast(
+        updated.message,
+        updated.attend_status === true ? "success" : "info",
+      );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        toast(err.message, "error");
+        await load();
+      } else {
+        toast("考勤回读失败，请稍后重试", "error");
+      }
+    } finally {
+      setRefreshingId(null);
+    }
+  }
 
   return (
     <div className="stack-lg">
@@ -109,6 +135,23 @@ export function HistoryPage() {
                 {record.error_message && record.request_ok ? (
                   <p className="inline-error">{record.error_message}</p>
                 ) : null}
+                <div className="history-actions">
+                  {record.request_ok ? (
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => handleRefresh(record)}
+                      disabled={refreshingId === record.id}
+                    >
+                      {refreshingId === record.id ? (
+                        <span className="spinner small dark" />
+                      ) : null}
+                      {refreshingId === record.id ? "回读中…" : "重新回读考勤"}
+                    </button>
+                  ) : null}
+                  <span className="muted small">
+                    最近检查 {formatDateTime(record.updated_at)}
+                  </span>
+                </div>
               </div>
             </article>
           ))}

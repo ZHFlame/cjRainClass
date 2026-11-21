@@ -10,6 +10,7 @@ from app.api.deps import get_current_user, require_csrf
 from app.api.errors import ykt_http_error
 from app.config import get_settings
 from app.core.crypto import CookieCipherError, get_cipher
+from app.db.base import utcnow
 from app.db.models import Account, CheckinRecord, User
 from app.db.session import get_db
 from app.schemas.auth import CheckinOut, CheckinRequest
@@ -27,8 +28,12 @@ def _message(record: CheckinRecord) -> str:
     if not record.request_ok:
         return record.error_message or "签到失败"
     if record.attend_status is True:
+        if record.error_message:
+            return f"考勤已计入；最近一次回读失败：{record.error_message}"
         return "签到成功，考勤已计入"
     if record.attend_status is False:
+        if record.error_message:
+            return f"考勤尚未计入；最近一次回读失败：{record.error_message}"
         return "签到请求已接受，考勤尚未计入"
     if record.error_message:
         return f"签到请求已提交，但考勤回读失败：{record.error_message}"
@@ -61,6 +66,29 @@ def _safe_persist(db: Session, account: Account, auth, cipher) -> None:
         persist_session_cookies(db, account, auth, cipher, commit=False)
     except Exception as exc:  # noqa: BLE001
         log.warning("Cookie 回写失败 account_id=%s: %s", account.id, exc)
+
+
+def _readback_issue(attend: dict) -> str:
+    if not attend.get("found"):
+        return "学习记录中没有找到该课节"
+    if attend.get("attend") is None:
+        return "学习记录里没有 attend_status 字段"
+    return ""
+
+
+def _apply_attend(
+    record: CheckinRecord,
+    attend: dict,
+    readback_error: Exception | None,
+) -> None:
+    if readback_error is not None:
+        # 回读失败时保留上一次已知状态，只记录本次失败原因。
+        record.error_code = getattr(readback_error, "code", -1)
+        record.error_message = str(readback_error)
+        return
+    record.attend_status = attend.get("attend")
+    record.error_code = None
+    record.error_message = _readback_issue(attend)
 
 
 @router.post("/api/checkins", response_model=CheckinOut)
@@ -136,18 +164,11 @@ def create_checkin(
                 log.warning("考勤回读失败 lesson_id=%s: %s", payload.lesson_id, exc)
 
             _safe_persist(db, account, auth, cipher)
-            record.attend_status = attend.get("attend")
-            if readback_error is not None:
-                code = getattr(readback_error, "code", -1)
-                record.error_code = code
-                record.error_message = str(readback_error)
-                if isinstance(readback_error, CheckinError) and is_session_expired(
-                    readback_error.code, readback_error.status
-                ):
-                    service.mark_expired(account)
-            else:
-                record.error_code = None
-                record.error_message = ""
+            _apply_attend(record, attend, readback_error)
+            if readback_error is not None and isinstance(
+                readback_error, CheckinError
+            ) and is_session_expired(readback_error.code, readback_error.status):
+                service.mark_expired(account)
 
             db.commit()
             db.refresh(record)
@@ -156,6 +177,91 @@ def create_checkin(
                 account.id,
                 payload.lesson_id,
                 record.request_ok,
+                record.attend_status,
+            )
+            return _to_out(record)
+        finally:
+            auth.close()
+
+
+@router.post("/api/checkins/{checkin_id}/refresh", response_model=CheckinOut)
+def refresh_checkin(
+    checkin_id: int,
+    user: User = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> CheckinOut:
+    """只重新回读考勤，不重复提交签到。"""
+    settings = get_settings()
+    cipher = get_cipher()
+    service = AccountService(db, cipher)
+    record = db.scalar(
+        select(CheckinRecord).where(
+            CheckinRecord.id == checkin_id,
+            CheckinRecord.user_id == user.id,
+        )
+    )
+    if record is None:
+        raise HTTPException(status_code=404, detail="签到记录不存在")
+    if not record.request_ok:
+        raise HTTPException(
+            status_code=400, detail="该记录的签到请求未成功，无法回读考勤"
+        )
+
+    account = service.get_owned(user.id, record.account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+
+    with account_lock(account.id):
+        try:
+            auth = open_account_session(account, cipher, settings)
+        except CookieCipherError as exc:
+            service.mark_expired(account)
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "COOKIE_INVALID", "message": str(exc)},
+            ) from exc
+
+        try:
+            lesson = Lesson(auth, source=settings.checkin_source)
+            attend: dict = {}
+            readback_error: Exception | None = None
+            try:
+                attend = lesson.wait_attend_state(
+                    record.classroom_id,
+                    record.lesson_id,
+                    attempts=3,
+                    interval=1.0,
+                )
+            except Exception as exc:  # noqa: BLE001
+                readback_error = exc
+                log.warning(
+                    "手动考勤回读失败 record_id=%s: %s", record.id, exc
+                )
+
+            _safe_persist(db, account, auth, cipher)
+            _apply_attend(record, attend, readback_error)
+            record.updated_at = utcnow()
+            db.commit()
+
+            if readback_error is not None:
+                if isinstance(readback_error, CheckinError):
+                    if is_session_expired(
+                        readback_error.code, readback_error.status
+                    ):
+                        service.mark_expired(account)
+                    raise ykt_http_error(readback_error) from readback_error
+                raise HTTPException(
+                    status_code=502,
+                    detail={
+                        "code": "READBACK_FAILED",
+                        "message": f"考勤回读失败：{readback_error}",
+                    },
+                ) from readback_error
+
+            db.refresh(record)
+            log.info(
+                "手动考勤回读完成 record_id=%s attend=%s",
+                record.id,
                 record.attend_status,
             )
             return _to_out(record)

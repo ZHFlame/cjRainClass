@@ -37,6 +37,8 @@ def test_account_list_never_exposes_cookies(client: TestClient) -> None:
     assert data[0]["name"] == "测试用户"
     assert "cookies" not in data[0]
     assert "super-secret-session" not in response.text
+    # 时间必须带时区，前端才能正确换算成本地时间。
+    assert data[0]["created_at"].endswith("Z") or "+00:00" in data[0]["created_at"]
 
     with SessionLocal() as db:
         stored = db.get(Account, data[0]["id"])

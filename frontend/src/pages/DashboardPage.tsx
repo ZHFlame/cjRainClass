@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import type { Account, Checkin, Classroom, LessonsResponse } from "../types";
@@ -14,6 +14,10 @@ function resultBadge(record?: Checkin) {
   return <span className="badge badge-info">已提交待确认</span>;
 }
 
+function checkinKey(accountId: number, lessonId: string) {
+  return `${accountId}:${lessonId}`;
+}
+
 export function DashboardPage() {
   const toast = useToast();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -24,6 +28,11 @@ export function DashboardPage() {
   const [error, setError] = useState("");
   const [records, setRecords] = useState<Record<string, Checkin>>({});
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  const lessonsInFlight = useRef(false);
+  const sessionErrorRef = useRef("");
 
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === selectedId) ?? null,
@@ -46,26 +55,53 @@ export function DashboardPage() {
     }
   }, []);
 
+  const loadRecords = useCallback(async () => {
+    try {
+      const history = await api.get<Checkin[]>("/api/checkins?limit=200");
+      const map: Record<string, Checkin> = {};
+      for (const record of history) {
+        map[checkinKey(record.account_id, record.lesson_id)] = record;
+      }
+      setRecords(map);
+    } catch {
+      // 历史记录加载失败不影响课堂列表和签到。
+    }
+  }, []);
+
   const loadLessons = useCallback(
-    async (accountId: number) => {
-      setLoadingLessons(true);
-      setError("");
+    async (accountId: number, silent = false) => {
+      if (lessonsInFlight.current) return;
+      lessonsInFlight.current = true;
+      if (!silent) {
+        setLoadingLessons(true);
+        setError("");
+      }
       try {
-        const response = await api.get<LessonsResponse>(`/api/accounts/${accountId}/lessons`);
+        const response = await api.get<LessonsResponse>(
+          `/api/accounts/${accountId}/lessons`,
+        );
         setClassrooms(response.classrooms || []);
+        setLastUpdated(new Date());
+        setError("");
+        sessionErrorRef.current = "";
       } catch (err) {
-        setClassrooms([]);
         if (err instanceof ApiError) {
-          setError(err.message);
-          if (err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID") {
-            toast(err.message, "error");
+          const expired =
+            err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID";
+          if (!silent) setError(err.message);
+          if (expired) {
+            if (sessionErrorRef.current !== err.message) {
+              sessionErrorRef.current = err.message;
+              toast(err.message, "error");
+            }
             loadAccounts();
           }
-        } else {
+        } else if (!silent) {
           setError("获取进行中课堂失败");
         }
       } finally {
-        setLoadingLessons(false);
+        lessonsInFlight.current = false;
+        if (!silent) setLoadingLessons(false);
       }
     },
     [loadAccounts, toast],
@@ -73,19 +109,45 @@ export function DashboardPage() {
 
   useEffect(() => {
     loadAccounts();
-  }, [loadAccounts]);
+    loadRecords();
+  }, [loadAccounts, loadRecords]);
 
   useEffect(() => {
     if (selectedId) loadLessons(selectedId);
     else setClassrooms([]);
   }, [selectedId, loadLessons]);
 
+  useEffect(() => {
+    if (!selectedId || !selectedAccount || selectedAccount.status !== "active") {
+      return;
+    }
+    const tick = () => {
+      if (document.visibilityState === "visible") {
+        loadLessons(selectedId, true);
+      }
+    };
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [selectedId, selectedAccount, loadLessons]);
+
+  async function refreshCurrent() {
+    if (selectedId) {
+      await loadLessons(selectedId);
+    } else {
+      await loadAccounts();
+    }
+    await loadRecords();
+  }
+
   async function handleCheckin(classroom: Classroom) {
     if (!selectedAccount || classroom.lessonId === null) return;
     const lessonId = String(classroom.lessonId);
-    const key = `${selectedAccount.id}:${lessonId}`;
+    const key = checkinKey(selectedAccount.id, lessonId);
     setPendingKey(key);
-    setError("");
     try {
       const record = await api.post<Checkin>("/api/checkins", {
         account_id: selectedAccount.id,
@@ -95,25 +157,47 @@ export function DashboardPage() {
         classroom_name: classroom.classroomName || "",
       });
       setRecords((current) => ({ ...current, [key]: record }));
-      const kind = record.request_ok
-        ? record.attend_status === true
-          ? "success"
-          : "info"
-        : "error";
+      const kind = record.attend_status === true ? "success" : "info";
       toast(record.message, kind);
-      if (!record.request_ok) setError(record.message);
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message);
         toast(err.message, "error");
         if (err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID") {
           loadAccounts();
         }
+        // 失败记录可能已落库，同步一次让卡片显示真实原因。
+        await loadRecords();
       } else {
-        setError("签到请求失败，请重试");
+        toast("签到请求失败，请重试", "error");
       }
     } finally {
       setPendingKey(null);
+    }
+  }
+
+  async function handleRefreshAttend(record: Checkin, key: string) {
+    setRefreshingKey(key);
+    try {
+      const updated = await api.post<Checkin>(
+        `/api/checkins/${record.id}/refresh`,
+      );
+      setRecords((current) => ({ ...current, [key]: updated }));
+      toast(
+        updated.message,
+        updated.attend_status === true ? "success" : "info",
+      );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        toast(err.message, "error");
+        if (err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID") {
+          loadAccounts();
+        }
+        await loadRecords();
+      } else {
+        toast("考勤回读失败，请稍后重试", "error");
+      }
+    } finally {
+      setRefreshingKey(null);
     }
   }
 
@@ -125,14 +209,19 @@ export function DashboardPage() {
           <h1>进行中的课堂</h1>
           <p className="muted">选择一个账号，查看当前正在上课的课堂，逐个手动签到。</p>
         </div>
-        <button
-          className="btn btn-ghost"
-          onClick={() => (selectedId ? loadLessons(selectedId) : loadAccounts())}
-          disabled={loadingLessons || loadingAccounts}
-        >
-          <RefreshIcon size={16} />
-          刷新
-        </button>
+        <div className="head-actions">
+          {lastUpdated ? (
+            <span className="muted small">更新于 {lastUpdated.toLocaleTimeString("zh-CN")}</span>
+          ) : null}
+          <button
+            className="btn btn-ghost"
+            onClick={refreshCurrent}
+            disabled={loadingLessons || loadingAccounts}
+          >
+            <RefreshIcon size={16} />
+            刷新
+          </button>
+        </div>
       </section>
 
       {error ? <div className="alert alert-danger">{error}</div> : null}
@@ -186,11 +275,11 @@ export function DashboardPage() {
                 正在上课
                 {classrooms.length > 0 ? <span className="count-pill">{classrooms.length}</span> : null}
               </h2>
-              {selectedAccount ? (
-                <span className="muted small">
-                  {selectedAccount.name} · 上次校验 {formatDateTime(selectedAccount.last_verified_at)}
-                </span>
-              ) : null}
+              <span className="muted small">
+                {selectedAccount
+                  ? `${selectedAccount.name} · 每 30 秒自动刷新`
+                  : ""}
+              </span>
             </div>
 
             {loadingLessons ? (
@@ -209,16 +298,19 @@ export function DashboardPage() {
                   <BookIcon size={24} />
                 </span>
                 <h3>当前没有进行中的课堂</h3>
-                <p className="muted">老师开始上课后，点刷新即可看到课堂并在下方逐个签到。</p>
+                <p className="muted">老师开始上课后会自动出现，也可以点右上角刷新。</p>
               </div>
             ) : (
               <div className="lesson-grid">
                 {classrooms.map((classroom) => {
                   const lessonId = String(classroom.lessonId ?? "");
-                  const key = `${selectedAccount?.id}:${lessonId}`;
+                  const key = selectedAccount
+                    ? checkinKey(selectedAccount.id, lessonId)
+                    : lessonId;
                   const record = records[key];
                   const done = record?.request_ok === true;
                   const busy = pendingKey === key;
+                  const refreshing = refreshingKey === key;
                   return (
                     <article className="card lesson-card" key={lessonId || `${classroom.classroomId}`}>
                       <div className="lesson-top">
@@ -258,6 +350,23 @@ export function DashboardPage() {
                           {busy ? <span className="spinner small" /> : null}
                           {busy ? "签到中…" : done ? "已签到" : "签到"}
                         </button>
+
+                        {record?.request_ok ? (
+                          <button
+                            className="btn btn-ghost"
+                            onClick={() => handleRefreshAttend(record, key)}
+                            disabled={refreshing}
+                          >
+                            {refreshing ? <span className="spinner small dark" /> : null}
+                            {refreshing ? "回读中…" : "重新回读考勤"}
+                          </button>
+                        ) : null}
+
+                        {record ? (
+                          <p className="checkin-time muted small">
+                            最近检查 {formatDateTime(record.updated_at)}
+                          </p>
+                        ) : null}
                         {record && !record.request_ok ? (
                           <p className="inline-error">{record.error_message || record.message}</p>
                         ) : null}

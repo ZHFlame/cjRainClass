@@ -41,6 +41,17 @@ body {
     radial-gradient(900px 500px at 100% 0%, #e6fbf5 0, transparent 55%),
     var(--bg);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.offline-banner {
+  padding: 8px 14px;
+  text-align: center;
+  color: #7a4d0d;
+  background: var(--warning-soft);
+  border-bottom: 1px solid #f1dcb2;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 a {
@@ -282,6 +293,13 @@ ul {
   max-width: 620px;
   line-height: 1.6;
   font-size: 14px;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-wrap: wrap;
 }
 
 .eyebrow {
@@ -728,6 +746,10 @@ ul {
   width: 100%;
 }
 
+.checkin-time {
+  margin-top: 1px;
+}
+
 /* ---------- accounts ---------- */
 
 .accounts-grid {
@@ -929,6 +951,14 @@ ul {
   line-height: 1.55;
 }
 
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 11px;
+}
+
 /* ---------- settings ---------- */
 
 .settings-grid {
@@ -967,6 +997,19 @@ ul {
   font-size: 13px;
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.install-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.install-row p {
+  max-width: 560px;
+  line-height: 1.6;
 }
 
 .plain-list {
@@ -1082,10 +1125,11 @@ ul {
 
 .modal {
   width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
   background: #fff;
   border-radius: 20px;
   box-shadow: 0 30px 80px rgba(15, 23, 42, 0.26);
-  overflow: hidden;
   animation: pop-in 0.2s ease-out;
 }
 
@@ -1317,6 +1361,17 @@ ul {
   }
 }
 
+@keyframes sheet-up {
+  from {
+    opacity: 0.65;
+    transform: translateY(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 860px) {
@@ -1325,7 +1380,7 @@ ul {
   }
 
   .page {
-    padding: 24px 16px 96px;
+    padding: 24px 16px calc(96px + env(safe-area-inset-bottom));
   }
 
   .topbar-inner {
@@ -1418,8 +1473,39 @@ ul {
     padding: 16px;
   }
 
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal {
+    max-width: 100% !important;
+    max-height: 92vh;
+    border-radius: 22px 22px 0 0;
+    animation: sheet-up 0.24s ease-out;
+  }
+
+  .modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
+  }
+
+  .modal-body {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+
   .history-meta {
     gap: 8px;
+  }
+
+  .install-row {
+    align-items: stretch;
+  }
+
+  .install-row .btn {
+    width: 100%;
   }
 }
 
