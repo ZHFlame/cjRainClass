@@ -237,3 +237,27 @@ def test_normalize_answer_for_fill_and_short_answer() -> None:
         short_active,
     )
     assert short == " 答案 "
+
+
+def test_short_answer_payload_wraps_content() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"code": 0, "data": {}})
+
+    lesson = make_lesson(handler)
+    lesson.submit_answer(
+        "bearer-token",
+        problem_id="p3",
+        problem_type=5,
+        result="我的答案",
+        late=False,
+        dt=None,
+    )
+    assert seen[0]["result"] == {
+        "content": "我的答案",
+        "pics": [{"pic": "", "thumb": ""}],
+        "videos": [],
+    }
+    lesson.auth.close()

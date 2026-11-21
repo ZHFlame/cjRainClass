@@ -124,11 +124,19 @@ class Lesson:
         dt: int | None,
     ) -> dict[str, Any]:
         now_ms = int(time.time() * 1000)
+        answer: Any = result
+        if int(problem_type) == 5 and isinstance(result, str):
+            # 参考客户端的简答题结构；图片附件暂不启用。
+            answer = {
+                "content": result,
+                "pics": [{"pic": "", "thumb": ""}],
+                "videos": [],
+            }
         problem = {
             "problemId": str(problem_id),
             "dt": int(dt or now_ms) if late else now_ms,
             "problemType": int(problem_type),
-            "result": result,
+            "result": answer,
         }
         if late:
             problem["retry_times"] = None

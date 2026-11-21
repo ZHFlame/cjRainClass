@@ -147,7 +147,7 @@ class ClassroomRoom:
                     self._ws_url(),
                     ssl=ssl_context,
                     proxy=True if self.manager.settings.classroom_ws_proxy else None,
-                    additional_headers={"User-Agent": "Android"},
+                    user_agent_header="Android",
                     open_timeout=15,
                     ping_interval=20,
                     ping_timeout=20,
