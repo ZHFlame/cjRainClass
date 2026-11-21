@@ -1,0 +1,142 @@
+# 雨课堂签到台
+
+个人自托管的雨课堂签到台：FastAPI + React/TypeScript + SQLite。保留原有 CLI 与协议分析文件，新增的 Web 应用位于 `backend/` 与 `frontend/`。
+
+## 功能
+
+- 首次启动设置管理员密码，之后用管理员账号登录本应用（不是雨课堂密码）。
+- 网页展示雨课堂登录二维码，微信扫码后自动保存账号。
+- 雨课堂 Cookie 使用 Fernet 加密后存入 SQLite，接口不会返回 Cookie。
+- 按账号查看当前进行中的课堂，**逐个手动签到**，不做批量或一键签到。
+- 每次签到记录请求结果，并回读 `attend_status`（考勤是否真正计入）。
+- 签到历史、账号会话校验、管理员密码修改。
+- 默认只监听 `127.0.0.1`，适合本机或可信内网使用。
+
+## 技术栈
+
+- 后端：FastAPI、SQLAlchemy 2、SQLite（WAL）、Pydantic v2、httpx、Argon2id、Fernet。
+- 前端：React 18、TypeScript、Vite、React Router。
+- 测试：pytest + `httpx.MockTransport`（离线，不访问真实雨课堂）。
+
+## 快速开始
+
+要求：Python 3.13+、Node.js 20+。
+
+### 1. 后端
+
+```bash
+cd /Users/lychee/cjRainClass
+python3 -m venv .venv-backend
+.venv-backend/bin/pip install -e "backend[dev]"
+
+cp backend/.env.example backend/.env
+cd backend
+../.venv-backend/bin/python -m app
+```
+
+打开 <http://127.0.0.1:8000>。首次访问会进入初始化页面。
+
+### 2. 前端（开发模式）
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+打开 <http://127.0.0.1:5173>。Vite 会把 `/api` 代理到 `127.0.0.1:8000`。
+
+> 如果 `npm install` 报 `~/.npm` 缓存权限错误（本机曾出现），可改用可写缓存：
+> `npm install --cache /tmp/rainclass-npm-cache`。
+
+### 3. 生产式本地运行（单端口）
+
+```bash
+cd frontend
+npm run build
+cd ../backend
+../.venv-backend/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+FastAPI 会自动托管 `frontend/dist`，访问 <http://127.0.0.1:8000> 即可。
+
+> 扫码会话和登录限流保存在进程内存中，请使用**单个 uvicorn worker**（默认就是单 worker）。不要加 `--workers 2`，否则二维码状态和限流会分散在不同进程里。
+
+## 配置
+
+后端读取环境变量（前缀 `YKT_`）或 `backend/.env`：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `YKT_HOST` | `127.0.0.1` | 监听地址 |
+| `YKT_PORT` | `8000` | 监听端口 |
+| `YKT_DATA_DIR` | 项目根 `data/` | SQLite、日志、密钥目录 |
+| `YKT_DATABASE_URL` | `sqlite:///.../app.db` | 可换 PostgreSQL |
+| `YKT_SECRET_KEY` | 自动生成 | 会话签名密钥 |
+| `YKT_ENCRYPTION_KEY` | 自动生成 | Cookie 加密密钥（Fernet） |
+| `YKT_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `YKT_CHECKIN_SOURCE` | `46` | 签到来源，默认 46 |
+| `YKT_REQUEST_TIMEOUT` | `45` | 上游请求超时秒数 |
+| `YKT_LOG_LEVEL` | `INFO` | `DEBUG` 会记录脱敏后的上游响应体 |
+| `YKT_FRONTEND_DIST` | 项目根 `frontend/dist` | 前端构建产物目录 |
+
+密钥会自动生成到 `data/secret.key` 和 `data/encryption.key`，权限为 `0600`。**不要提交 `data/` 目录，也不要更换 `encryption.key`，否则已保存的账号 Cookie 无法解密。**
+
+## 测试
+
+```bash
+cd backend
+YKT_DATA_DIR=$(mktemp -d) ../.venv-backend/bin/python -m pytest
+```
+
+## API 概览
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/setup/status` | 是否已初始化 |
+| POST | `/api/setup` | 首次创建管理员 |
+| POST | `/api/auth/login` | 管理员登录 |
+| POST | `/api/auth/logout` | 退出 |
+| GET | `/api/auth/me` | 当前管理员与 CSRF Token |
+| POST | `/api/auth/password` | 修改管理员密码 |
+| GET | `/api/accounts` | 账号列表（不含 Cookie） |
+| POST | `/api/accounts/qr` | 创建扫码会话 |
+| GET | `/api/accounts/qr/{id}` | 轮询扫码状态 |
+| GET | `/api/accounts/qr/{id}/image` | 二维码图片 |
+| POST | `/api/accounts/{id}/verify` | 校验账号会话 |
+| DELETE | `/api/accounts/{id}` | 删除账号 |
+| GET | `/api/accounts/{id}/lessons` | 当前进行中的课堂 |
+| POST | `/api/checkins` | 单课堂签到 |
+| GET | `/api/checkins` | 签到历史 |
+| GET | `/api/settings` | 运行参数 |
+
+所有修改类请求都需要 `X-CSRF-Token` 请求头（值来自 `/api/auth/me`）。
+
+## 目录结构
+
+```
+backend/
+  app/
+    api/          # 路由与依赖
+    core/         # 配置、加密、安全、日志脱敏
+    db/           # SQLAlchemy 模型与会话
+    schemas/      # Pydantic 模型
+    services/     # 账号、扫码会话、雨课堂适配层
+    main.py       # FastAPI 入口
+  tests/          # 离线测试
+frontend/
+  src/            # React 页面与组件
+  dist/           # 构建产物（自动生成）
+data/             # 运行数据（自动生成，已忽略）
+```
+
+## 安全与限制
+
+- 默认关闭公开注册，只保留一个管理员；适合个人自托管。
+- 二维码由雨课堂服务端下发，本应用不接触微信密码；扫码成功后 Cookie 加密落库。
+- 不提供定时自动签到、批量签到、动态码抓取或位置签到。
+- 动态码课堂按你确认的方式直接使用 `source=46` 提交；若上游改协议，按错误提示排查。
+- 雨课堂接口可能变更，可能触发平台风控或账号风险；请自行确认使用方式符合学校规定与平台协议。
+- 若要在局域网或公网访问：必须设置强密码，并通过 HTTPS 反向代理访问，同时设置 `YKT_COOKIE_SECURE=true`。不要在不可信网络直接暴露 `0.0.0.0:8000`。
+- 旧版 CLI 的 `logs/rainclass.log`、`login_qr.jpg` 等历史文件按约定保持原样，未做清理。
