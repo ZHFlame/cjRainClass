@@ -19,6 +19,16 @@ function checkinKey(accountId: number, lessonId: string) {
   return `${accountId}:${lessonId}`;
 }
 
+function classroomPath(accountId: number, classroom: Classroom) {
+  if (classroom.lessonId === null || classroom.lessonId === undefined) return "";
+  const params = new URLSearchParams({
+    classroom_id: String(classroom.classroomId ?? ""),
+    course_name: classroom.courseName || "",
+    classroom_name: classroom.classroomName || "",
+  });
+  return `/classroom/${accountId}/${String(classroom.lessonId)}?${params.toString()}`;
+}
+
 export function DashboardPage() {
   const toast = useToast();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -319,6 +329,9 @@ export function DashboardPage() {
                     : lessonId;
                   const record = records[key];
                   const done = record?.request_ok === true;
+                  const enterPath = selectedAccount
+                    ? classroomPath(selectedAccount.id, classroom)
+                    : "";
                   const busy = pendingKey === key;
                   const refreshing = refreshingKey === key;
                   return (
@@ -328,7 +341,15 @@ export function DashboardPage() {
                           <BookIcon size={20} />
                         </span>
                         <div className="lesson-title">
-                          <h3>{classroom.courseName || "未知课程"}</h3>
+                          <h3>
+                            {enterPath ? (
+                              <Link className="lesson-title-link" to={enterPath}>
+                                {classroom.courseName || "未知课程"}
+                              </Link>
+                            ) : (
+                              classroom.courseName || "未知课程"
+                            )}
+                          </h3>
                           <p className="muted">{classroom.classroomName || "未命名班级"}</p>
                         </div>
                         {resultBadge(record)}
@@ -346,20 +367,30 @@ export function DashboardPage() {
                       </dl>
 
                       <div className="lesson-actions">
-                        <button
-                          className={`btn ${done ? "btn-disabled" : "btn-primary"}`}
-                          onClick={() => handleCheckin(classroom)}
-                          disabled={
-                            busy ||
-                            done ||
-                            !classroom.lessonId ||
-                            classroom.classroomId === null ||
-                            classroom.classroomId === undefined
-                          }
-                        >
-                          {busy ? <span className="spinner small" /> : null}
-                          {busy ? "签到中…" : done ? "已签到" : "签到"}
-                        </button>
+                        {!done ? (
+                          <button
+                            className="btn btn-primary"
+                            onClick={() => handleCheckin(classroom)}
+                            disabled={
+                              busy ||
+                              !classroom.lessonId ||
+                              classroom.classroomId === null ||
+                              classroom.classroomId === undefined
+                            }
+                          >
+                            {busy ? <span className="spinner small" /> : null}
+                            {busy ? "签到中…" : "签到"}
+                          </button>
+                        ) : null}
+
+                        {enterPath ? (
+                          <Link
+                            className={`btn ${done ? "btn-primary" : "btn-ghost"}`}
+                            to={enterPath}
+                          >
+                            进入课堂
+                          </Link>
+                        ) : null}
 
                         {record?.request_ok ? (
                           <button

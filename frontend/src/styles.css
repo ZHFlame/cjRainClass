@@ -1803,3 +1803,471 @@ ul {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- classroom ---------- */
+
+.classroom-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.classroom-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.classroom-head-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.classroom-head-main h1 {
+  margin-top: 2px;
+  font-size: clamp(23px, 3vw, 31px);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.classroom-head-main .muted {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.classroom-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.classroom-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.classroom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: start;
+}
+
+.ppt-card {
+  overflow: hidden;
+}
+
+.ppt-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ppt-card-head h2 {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.ppt-card-head .muted {
+  margin-top: 4px;
+}
+
+.ppt-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.ppt-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #0b0f16;
+}
+
+.ppt-stage:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  aspect-ratio: auto;
+  background: #000;
+}
+
+.ppt-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.ppt-stage:fullscreen .ppt-image {
+  width: 100%;
+  height: 100%;
+}
+
+.ppt-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #a7b3c5;
+  font-size: 13px;
+}
+
+.ppt-nav {
+  position: absolute;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  background: rgba(9, 13, 21, 0.66);
+  color: #fff;
+  transition: background 0.16s ease, opacity 0.16s ease;
+  backdrop-filter: blur(6px);
+}
+
+.ppt-nav:hover:not(:disabled) {
+  background: rgba(9, 13, 21, 0.88);
+}
+
+.ppt-nav:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.ppt-nav-prev {
+  left: 12px;
+}
+
+.ppt-nav-next {
+  right: 12px;
+}
+
+.ppt-thumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.ppt-thumb {
+  position: relative;
+  flex: 0 0 92px;
+  width: 92px;
+  height: 58px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--surface);
+  opacity: 0.72;
+  transition: opacity 0.16s ease, border-color 0.16s ease;
+}
+
+.ppt-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.ppt-thumb:hover,
+.ppt-thumb.active {
+  opacity: 1;
+}
+
+.ppt-thumb.active {
+  border-color: var(--primary);
+}
+
+.ppt-thumb-dot {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.22);
+}
+
+.problem-card {
+  position: sticky;
+  top: 86px;
+  overflow: hidden;
+}
+
+.problem-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.problem-card-head h2 {
+  font-size: 15px;
+}
+
+.problem-card-head .muted {
+  margin-top: 4px;
+}
+
+.problem-content {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.problem-content > .badge {
+  align-self: flex-start;
+}
+
+.problem-body {
+  font-size: 14.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.problem-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.problem-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.problem-option:hover {
+  border-color: var(--primary);
+}
+
+.problem-option.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.option-marker {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.option-marker.square {
+  border-radius: 7px;
+}
+
+.problem-option.selected .option-marker {
+  color: #fff;
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.problem-blanks {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.answer-textarea {
+  min-height: 132px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.problem-late {
+  font-size: 12.5px;
+}
+
+.problem-empty {
+  padding: 42px 22px;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.classroom-timeline {
+  overflow: hidden;
+}
+
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 18px 12px;
+}
+
+.timeline-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.timeline-item:last-child {
+  border-bottom: 0;
+}
+
+.timeline-item.clickable {
+  cursor: pointer;
+}
+
+.timeline-item.clickable:hover {
+  color: var(--primary);
+}
+
+.timeline-item .muted {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.timeline-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown.late {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+@media (max-width: 900px) {
+  .classroom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .problem-card {
+    position: static;
+  }
+}
+
+@media (max-width: 560px) {
+  .classroom-head {
+    align-items: stretch;
+  }
+
+  .classroom-head-main {
+    width: 100%;
+  }
+
+  .classroom-head-main .btn {
+    padding: 0;
+    width: 38px;
+    min-width: 38px;
+    flex: 0 0 38px;
+    font-size: 0;
+  }
+
+  .classroom-head-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .classroom-head-actions .btn {
+    flex: 1;
+  }
+
+  .ppt-card-head {
+    padding: 13px 14px;
+  }
+
+  .ppt-nav {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ppt-thumb {
+    flex-basis: 76px;
+    width: 76px;
+    height: 48px;
+  }
+
+  .problem-card-head,
+  .problem-content {
+    padding: 15px;
+  }
+
+  .timeline-list {
+    padding: 2px 14px 10px;
+  }
+
+  .timeline-item .muted {
+    display: none;
+  }
+}
+
+.lesson-title-link {
+  transition: color 0.16s ease;
+}
+
+.lesson-title-link:hover {
+  color: var(--primary);
+}

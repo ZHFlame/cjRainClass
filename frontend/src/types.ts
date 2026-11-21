@@ -115,3 +115,75 @@ export interface NotificationsResponse {
 export interface PushPublicKey {
   public_key: string;
 }
+
+
+export interface ClassroomSlide {
+  index: number;
+  image_url: string;
+  thumbnail_url: string;
+  has_problem: boolean;
+}
+
+export interface ClassroomOption {
+  key: string;
+  value: string;
+}
+
+export interface ClassroomBlank {
+  num: number;
+  score: number;
+  caseSensitive?: boolean;
+  fuzzyMatch?: boolean;
+}
+
+export interface ClassroomProblem {
+  problemId: string;
+  problemType: number;
+  body: string;
+  score: number;
+  options: ClassroomOption[];
+  blanks: ClassroomBlank[];
+  pollingCount?: number | null;
+  limit: number;
+  dt: number | null;
+  deadline_ms: number | null;
+  remaining_ms: number | null;
+  late: boolean;
+  extended_seconds: number;
+  submitted?: { late: boolean; success: boolean } | null;
+}
+
+export interface ClassroomEvent {
+  type: string;
+  code: string | null;
+  title: string;
+  dt: number | null;
+  si: number | null;
+  limit: number | null;
+  problemId: string | null;
+  presentationId: string | null;
+}
+
+export interface ClassroomSnapshot {
+  instance_id: string;
+  version: number;
+  status: string;
+  connection: string;
+  error: string;
+  lesson_finished: boolean;
+  account_id: number;
+  lesson_id: string;
+  classroom_id: string;
+  course_name: string;
+  classroom_name: string;
+  presentation_id: string;
+  presentation_title: string;
+  slide_index: number;
+  total_slides: number;
+  slides: ClassroomSlide[];
+  active_problem: ClassroomProblem | null;
+  timeline: ClassroomEvent[];
+  submitted: Record<string, { late: boolean; success: boolean; at: string; attempt: number }>;
+  server_time_ms: number;
+  updated_at: string;
+}

@@ -6,6 +6,7 @@ import { Layout } from "./components/Layout";
 import { ToastProvider } from "./components/Toast";
 import { SetupPage } from "./pages/SetupPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ClassroomPage } from "./pages/ClassroomPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -109,6 +110,7 @@ function App() {
         <Layout me={boot.me} onLogout={handleLogout}>
           <Routes>
             <Route path="/" element={<DashboardPage />} />
+            <Route path="/classroom/:accountId/:lessonId" element={<ClassroomPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/history" element={<HistoryPage />} />
             {boot.me.role === "admin" ? (
