@@ -67,6 +67,99 @@ FastAPI 会自动托管 `frontend/dist`，访问 <http://127.0.0.1:8000> 即可�
 
 > 扫码会话和登录限流保存在进程内存中，请使用**单个 uvicorn worker**（默认就是单 worker）。不要加 `--workers 2`，否则二维码状态和限流会分散在不同进程里。
 
+## Docker + Caddy 上线
+
+适合一台有公网 IP、域名已解析到它的 VPS。Caddy 负责 80/443、自动 HTTPS 和反向代理；FastAPI 只在 Docker 内网暴露 8000，不直接对公网开放。
+
+前提：
+
+- 安装 Docker 与 Compose 插件。
+- 域名 A/AAAA 记录指向服务器。
+- 防火墙开放 80/tcp、443/tcp；如需 HTTP/3，再开 443/udp。
+- 保留现有 `data/` 目录（里面是 SQLite、密钥和日志）。
+
+### 1. 准备配置
+
+```bash
+cp .env.example .env
+```
+
+编辑 `.env`：
+
+```dotenv
+DOMAIN=your-domain.com
+CADDY_EMAIL=you@example.com
+HOST_UID=1000
+HOST_GID=1000
+```
+
+`HOST_UID` / `HOST_GID` 用服务器上的 `id -u` 和 `id -g` 填写。容器会以这个用户运行，以便读写 bind mount 的 `./data`。如果启动后提示数据库没有写权限：
+
+```bash
+sudo chown -R "$(id -u):$(id -g)" data
+```
+
+### 2. 启动
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f app
+```
+
+首次启动 Caddy 会自动申请证书，可能需要几十秒。验证：
+
+```bash
+curl https://your-domain.com/api/health
+```
+
+返回 `{"status":"ok",...}` 即成功。
+
+### 3. 更新
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+`./data` 是 bind mount，重建容器不会丢账号、Cookie 和签到记录。
+
+### 4. 备份与恢复
+
+```bash
+./deploy/backup.sh
+# 或 make backup
+```
+
+备份文件在 `backups/`，包含 SQLite、`encryption.key`、`secret.key` 和日志。**备份包含密钥，请妥善保管。**
+
+恢复：
+
+```bash
+docker compose stop app
+tar -xzf backups/rainclass-YYYYMMDD-HHMMSS.tar.gz -C data
+docker compose start app
+```
+
+可以加一条 cron：
+
+```cron
+15 3 * * * cd /path/to/cjRainClass && ./deploy/backup.sh >> /var/log/rainclass-backup.log 2>&1
+```
+
+### 5. PWA 安装
+
+部署到 HTTPS 后，手机浏览器访问域名，选择“添加到主屏幕 / 安装应用”即可。iPhone 使用 Safari 分享菜单 → “添加到主屏幕”。纯 HTTP 的局域网 IP 通常不能安装 PWA。
+
+### 6. 排错
+
+- 证书申请失败：检查域名解析、80/443 端口和 `docker compose logs caddy`。
+- 数据目录权限：检查 `.env` 的 `HOST_UID/HOST_GID`，或执行上面的 `chown`。
+- 后端健康检查：`docker compose ps` 中 app 应为 `healthy`。
+- 校验 Compose 配置：`docker compose config`。
+- 如果 Docker Hub 拉取失败，可在 `.env` 中取消注释 `NODE_IMAGE`、`PYTHON_IMAGE`、`CADDY_IMAGE`，改用可用的镜像站。
+- 应用必须单 worker；Compose 已固定为 `--workers 1`，不要额外扩容 app 副本。
+
 ## 配置
 
 后端读取环境变量（前缀 `YKT_`）或 `backend/.env`：
@@ -145,7 +238,13 @@ backend/
   tests/          # 离线测试
 frontend/
   src/            # React 页面与组件
+  public/         # PWA manifest、Service Worker、图标
   dist/           # 构建产物（自动生成）
+deploy/
+  Caddyfile       # Caddy 反向代理与安全响应头
+  backup.sh       # SQLite 在线备份脚本
+Dockerfile        # 多阶段构建（前端 + 后端）
+docker-compose.yml
 data/             # 运行数据（自动生成，已忽略）
 ```
 
