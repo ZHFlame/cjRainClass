@@ -10,6 +10,7 @@ from app.core.crypto import CookieCipherError, get_cipher
 from app.db.models import User
 from app.db.session import get_db
 from app.services.accounts import AccountService
+from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
 from app.services.yuketang.errors import CheckinError, is_session_expired
 from app.services.yuketang.lesson import Lesson
@@ -42,6 +43,7 @@ def on_lessons(
             ) from exc
 
         try:
+            auth.trace = get_trace(settings, account.id, "__lessons__")
             lesson = Lesson(auth, source=settings.checkin_source)
             classrooms = lesson.list_on_lessons()
             persist_session_cookies(db, account, auth, cipher)

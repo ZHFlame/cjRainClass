@@ -17,7 +17,11 @@ from app.config import get_settings
 from app.core.crypto import CookieCipherError, get_cipher
 from app.db.models import Account, CheckinRecord, ClassroomAnswer, User
 from app.db.session import SessionLocal
-from app.schemas.classroom import ClassroomAnswerRequest, ClassroomJoinRequest
+from app.schemas.classroom import (
+    ClassroomAnswerRequest,
+    ClassroomJoinRequest,
+    ClassroomTraceBatch,
+)
 from app.services.accounts import AccountService
 from app.services.classroom import (
     ClassroomError,
@@ -518,6 +522,24 @@ async def refresh_classroom(
     return await asyncio.to_thread(
         _snapshot_with_answers, room.snapshot(), user.id, account_id, lesson_id
     )
+
+
+@router.post("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/trace-events")
+async def classroom_trace_events(
+    account_id: int,
+    lesson_id: str,
+    payload: ClassroomTraceBatch,
+    user: User = Depends(require_csrf),
+) -> dict:
+    """前端关键事件，仅在 YKT_CLASSROOM_TRACE 开启时落盘。"""
+    with SessionLocal() as db:
+        _owned_account(db, user.id, account_id)
+    trace = get_trace(get_settings(), account_id, lesson_id)
+    if trace is None:
+        return {"ok": True, "enabled": False}
+    for event in payload.events:
+        trace.frontend(payload.session_id, event.event, event.data, event.ts)
+    return {"ok": True, "enabled": True, "accepted": len(payload.events)}
 
 
 @router.get("/api/accounts/{account_id}/lessons/{lesson_id}/classroom/answers")

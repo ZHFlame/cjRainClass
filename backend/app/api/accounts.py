@@ -13,6 +13,7 @@ from app.db.models import Account, User
 from app.db.session import get_db
 from app.schemas.auth import AccountOut, QrSessionOut, QrStatusOut
 from app.services.accounts import AccountService
+from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
 from app.services.qr_login import QrLoginManager
 from app.services.yuketang.errors import CheckinError, is_session_expired
@@ -129,6 +130,7 @@ def verify_account(
 
         info = None
         try:
+            auth.trace = get_trace(settings, account.id, "__verify__")
             info = auth.validate_session()
             if info:
                 persist_session_cookies(db, account, auth, cipher)

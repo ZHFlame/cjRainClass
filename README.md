@@ -260,7 +260,10 @@ YKT_CLASSROOM_TRACE=1 \
 
 - `http.jsonl`：签到、presentation/fetch、answer/retry、图片请求的请求/响应；
 - `ws.jsonl`：hello、slide、unlockproblem、extendtime、lessonfinished 等 WS 帧；
+- `frontend.jsonl`：前端关键事件（选题、草稿恢复、提交、SSE 降级、图片失败等）；
 - `meta.json`：课堂和启动信息。
+
+除课堂页外，仪表盘签到、考勤回读、课程列表和账号校验也会写入对应的 trace 会话。
 
 所有 `Cookie`、`set-auth`、`Authorization`、`lessonToken`、`userid`、姓名/学号等字段会替换为 `<redacted>`；答案正文会保留类型/长度但替换文本，仍建议检查后再分享。
 
@@ -291,6 +294,7 @@ YKT_CLASSROOM_TRACE=1 \
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/events` | 课堂状态 SSE 推送 |
 | POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom/answers` | 提交答案；超时自动走补交接口 |
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/answers` | 本次课堂作答记录（含失败尝试） |
+| POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom/trace-events` | 前端关键事件写入 trace（仅在开启 trace 时生效） |
 | POST | `/api/accounts/{id}/lessons/{lesson_id}/classroom/refresh` | 强制重拉当前课件 |
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/image?url=` | 题干/选项图片代理（白名单） |
 | GET | `/api/accounts/{id}/lessons/{lesson_id}/classroom/slides/{index}/image` | PPT 图片代理（进程内缓存） |

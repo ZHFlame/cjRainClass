@@ -185,6 +185,8 @@ class ClassroomRoom:
                     max_size=8 * 1024 * 1024,
                 ) as ws:
                     self._ws = ws
+                    if self.trace:
+                        self._trace_handshake(ws)
                     hello = {
                         "op": "hello",
                         "userid": self.credentials.ykt_uid,
@@ -200,17 +202,33 @@ class ClassroomRoom:
                     self.error = ""
                     self._bump()
                     backoff = 1.0
-                    async for raw in ws:
+                    try:
+                        async for raw in ws:
+                            if self.trace:
+                                self.trace.ws("recv", raw)
+                            await self._handle_message(raw)
+                            if self.lesson_finished or self._closed:
+                                break
+                    finally:
                         if self.trace:
-                            self.trace.ws("recv", raw)
-                        await self._handle_message(raw)
-                        if self.lesson_finished or self._closed:
-                            break
+                            try:
+                                close_code = ws.close_code
+                                close_reason = ws.close_reason or ""
+                            except Exception:  # noqa: BLE001
+                                close_code = None
+                                close_reason = ""
+                            self.trace.ws(
+                                "close",
+                                {"code": close_code, "reason": close_reason},
+                            )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 if self.trace:
-                    self.trace.note("ws_error", str(exc))
+                    self.trace.ws(
+                        "error",
+                        {"stage": "connect_or_receive", "message": str(exc)},
+                    )
                 self.status = "reconnecting"
                 self.error = f"课堂连接中断：{exc}"
                 log.warning("课堂 WS 断开 lesson=%s: %s", self.credentials.lesson_id, exc)
@@ -221,6 +239,28 @@ class ClassroomRoom:
                 break
             await asyncio.sleep(backoff)
             backoff = min(30.0, backoff * 2)
+
+    def _trace_handshake(self, ws: Any) -> None:
+        if not self.trace:
+            return
+        try:
+            request = getattr(ws, "request", None)
+            response = getattr(ws, "response", None)
+            request_headers = getattr(request, "headers", None)
+            response_headers = getattr(response, "headers", None)
+            self.trace.ws(
+                "handshake",
+                {
+                    "path": getattr(request, "path", None),
+                    "request_headers": dict(request_headers) if request_headers else {},
+                    "status": getattr(response, "status_code", None),
+                    "response_headers": dict(response_headers) if response_headers else {},
+                    "subprotocol": getattr(ws, "subprotocol", None),
+                    "remote_address": getattr(ws, "remote_address", None),
+                },
+            )
+        except Exception:  # noqa: BLE001
+            self.trace.note("ws_handshake_trace_error", "无法记录 WS 握手")
 
     async def _handle_message(self, raw: str | bytes) -> None:
         try:
@@ -702,6 +742,7 @@ class ClassroomRoom:
             "course_name": self.credentials.course_name,
             "classroom_name": self.credentials.classroom_name,
             "source": self.credentials.source,
+            "trace_enabled": self.trace is not None,
             "presentation_id": self._presentation_id,
             "presentation_title": self._presentation.get("title") or "",
             "width": self._presentation.get("width") or 1280,

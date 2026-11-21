@@ -6,6 +6,10 @@ export function setCsrfToken(token: string) {
   csrfToken = token;
 }
 
+export function getCsrfToken() {
+  return csrfToken;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: ApiDetail | string | null;

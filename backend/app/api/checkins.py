@@ -16,6 +16,7 @@ from app.db.session import get_db
 from app.schemas.auth import CheckinOut, CheckinRequest
 from app.services.accounts import AccountService
 from app.services.classroom import save_credentials
+from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
 from app.services.yuketang.errors import (
     CheckinError,
@@ -141,6 +142,7 @@ def create_checkin(
             ) from exc
 
         try:
+            auth.trace = get_trace(settings, account.id, payload.lesson_id)
             lesson = Lesson(auth, source=payload.source)
             try:
                 lesson.checkin_lesson(payload.lesson_id)
@@ -244,6 +246,7 @@ def refresh_checkin(
             ) from exc
 
         try:
+            auth.trace = get_trace(settings, account.id, record.lesson_id)
             lesson = Lesson(auth, source=settings.checkin_source)
             attend: dict = {}
             readback_error: Exception | None = None

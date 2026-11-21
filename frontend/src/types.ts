@@ -191,6 +191,7 @@ export interface ClassroomSnapshot {
   course_name: string;
   classroom_name: string;
   source: number;
+  trace_enabled: boolean;
   presentation_id: string;
   presentation_title: string;
   width: number;

@@ -23,7 +23,7 @@ _ANSWER_KEYS = {
     "correctanswers",
     "correct_answer",
 }
-_TEXT_ANSWER_KEYS = {"result", "content", "text", "value"}
+_TEXT_ANSWER_KEYS = {"result", "content", "text"}
 _SENSITIVE_KEYS = {
     "auth",
     "authorization",
@@ -112,7 +112,7 @@ def redact_value(value: Any, key: str = "") -> Any:
     normalized = _normalize_key(key)
     if normalized in _SENSITIVE_KEYS:
         return "<redacted>"
-    if normalized in _ANSWER_KEYS:
+    if normalized in _ANSWER_KEYS or normalized in _TEXT_ANSWER_KEYS:
         return _redact_answer(value)
     if isinstance(value, dict):
         return {
@@ -276,6 +276,20 @@ class ClassroomTrace:
 
     def note(self, kind: str, message: str) -> None:
         self._event("meta.jsonl", kind, {"message": redact_text(str(message))[:4000]})
+
+    def frontend(
+        self, session_id: str, event: str, data: Any, ts: int | None = None
+    ) -> None:
+        self._event(
+            "frontend.jsonl",
+            "event",
+            {
+                "session_id": session_id,
+                "event": event[:80],
+                "ts_client": ts,
+                "data": redact_value(data),
+            },
+        )
 
 
 _TRACES: dict[tuple[str, int, str], ClassroomTrace] = {}

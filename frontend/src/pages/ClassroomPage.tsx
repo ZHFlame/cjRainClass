@@ -34,6 +34,7 @@ import {
   saveDraft,
   type ProblemDraft,
 } from "../lib/classroomDraft";
+import { ClassroomTelemetry } from "../lib/classroomTelemetry";
 
 const TYPE_LABELS: Record<number, string> = {
   1: "单选题",
@@ -219,6 +220,14 @@ export function ClassroomPage() {
   const initializedRef = useRef(false);
   const knownPublishedRef = useRef<Set<string>>(new Set());
   const lastActiveProblemRef = useRef<string | null>(null);
+  const telemetryRef = useRef<ClassroomTelemetry | null>(null);
+
+  const logTrace = useCallback(
+    (event: string, data: Record<string, unknown> = {}) => {
+      telemetryRef.current?.log(event, data);
+    },
+    [],
+  );
 
   const stateUrl = `/api/accounts/${account}/lessons/${lesson}/classroom/state`;
   const eventsUrl = `/api/accounts/${account}/lessons/${lesson}/classroom/events`;
@@ -227,7 +236,7 @@ export function ClassroomPage() {
 
   useEffect(() => {
     draftsRef.current = drafts;
-  }, [drafts]);
+  }, [drafts, logTrace]);
 
   const applySnapshot = useCallback((data: ClassroomSnapshot) => {
     const previous = snapshotRef.current;
@@ -275,19 +284,33 @@ export function ClassroomPage() {
         setSource((data.source as 21 | 46) || nextSource);
         setLoading(false);
         setConnectionMode("polling");
+        logTrace("join_success", {
+          source: data.source,
+          slides: data.slides.length,
+          published: data.unlocked_problems.length,
+          preview: data.preview_problems.length,
+          restart,
+        });
       } catch (err) {
         if (err instanceof ApiError && err.code === "YKT_DYNAMIC_QR_REQUIRED" && nextSource !== 46) {
           setDynamicPrompt(true);
           setLoading(false);
+          logTrace("join_dynamic_qr", { source: nextSource });
           return;
         }
         setError(errorMessage(err, "进入课堂失败"));
         setLoading(false);
+        logTrace("join_error", {
+          code: err instanceof ApiError ? err.code : undefined,
+          status: err instanceof ApiError ? err.status : undefined,
+          message: errorMessage(err, "进入课堂失败"),
+          source: nextSource,
+        });
       } finally {
         setJoining(false);
       }
     },
-    [account, applySnapshot, classroomId, lesson, queryClassroom, queryCourse],
+    [account, applySnapshot, classroomId, lesson, queryClassroom, queryCourse, logTrace],
   );
 
   useEffect(() => {
@@ -323,6 +346,56 @@ export function ClassroomPage() {
   }, []);
 
   useEffect(() => {
+    const telemetry = new ClassroomTelemetry(account, lesson);
+    telemetryRef.current = telemetry;
+    return () => {
+      telemetry.log("page_close", {});
+      telemetry.close();
+      telemetryRef.current = null;
+    };
+  }, [account, lesson]);
+
+  useEffect(() => {
+    if (!snapshot?.trace_enabled) return;
+    const telemetry = telemetryRef.current;
+    if (!telemetry || telemetry.isEnabled()) return;
+    telemetry.enable();
+    telemetry.log("page_open", {
+      account_id: account,
+      lesson_id: lesson,
+      user_agent: navigator.userAgent,
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+    });
+    if (snapshot.error) telemetry.log("snapshot_error", { error: snapshot.error });
+  }, [account, lesson, snapshot?.error, snapshot?.trace_enabled]);
+
+  useEffect(() => {
+    if (!snapshot?.trace_enabled || !telemetryRef.current) return;
+    telemetryRef.current.log("snapshot", {
+      version: snapshot.version,
+      connection: snapshot.connection,
+      channel: connectionMode,
+      lesson_finished: snapshot.lesson_finished,
+      slide_index: snapshot.slide_index,
+      active_problem: snapshot.active_problem?.problemId ?? null,
+      published_count: snapshot.unlocked_problems.length,
+      preview_count: snapshot.preview_problems.length,
+      error: snapshot.error || null,
+    });
+  }, [
+    connectionMode,
+    snapshot?.connection,
+    snapshot?.error,
+    snapshot?.lesson_finished,
+    snapshot?.preview_problems.length,
+    snapshot?.slide_index,
+    snapshot?.trace_enabled,
+    snapshot?.unlocked_problems.length,
+    snapshot?.version,
+    snapshot?.active_problem?.problemId,
+  ]);
+
+  useEffect(() => {
     if (!sheetOpen || window.innerWidth > 900) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -340,9 +413,13 @@ export function ClassroomPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return false;
       setConnectionMode((current) => (current === "sse" ? current : "offline"));
+      logTrace("sync_error", {
+        code: err instanceof ApiError ? err.code : undefined,
+        status: err instanceof ApiError ? err.status : undefined,
+      });
       return false;
     }
-  }, [applySnapshot, stateUrl]);
+  }, [applySnapshot, logTrace, stateUrl]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -384,12 +461,16 @@ export function ClassroomPage() {
       }
       eventSource = new EventSource(eventsUrl);
       window.clearTimeout(fallbackTimer);
-      fallbackTimer = window.setTimeout(startPolling, 4000);
+      fallbackTimer = window.setTimeout(() => {
+        logTrace("sse_fallback_polling", {});
+        startPolling();
+      }, 4000);
       eventSource.onopen = () => {
         if (cancelled) return;
         window.clearTimeout(fallbackTimer);
         stopPolling();
         setConnectionMode("sse");
+        logTrace("sse_open", {});
       };
       eventSource.onmessage = (event) => {
         if (cancelled) return;
@@ -405,6 +486,7 @@ export function ClassroomPage() {
         if (cancelled) return;
         eventSource?.close();
         eventSource = null;
+        logTrace("sse_error", {});
         startPolling();
         window.clearTimeout(retryTimer);
         retryTimer = window.setTimeout(connect, 20_000);
@@ -419,17 +501,19 @@ export function ClassroomPage() {
       window.clearTimeout(retryTimer);
       window.clearTimeout(fallbackTimer);
     };
-  }, [applySnapshot, eventsUrl, fetchState, snapshot !== null, sseKey]);
+  }, [applySnapshot, eventsUrl, fetchState, logTrace, snapshot !== null, sseKey]);
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
+      const state = document.visibilityState;
+      logTrace("visibility", { state, channel: connectionMode });
+      if (state !== "visible") return;
       void fetchState();
       if (connectionMode !== "sse") setSseKey((value) => value + 1);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [connectionMode, fetchState]);
+  }, [connectionMode, fetchState, logTrace]);
 
   const slides = snapshot?.slides ?? [];
   const currentSlide = slides.find((slide) => slide.index === viewIndex) ?? slides[0] ?? null;
@@ -561,6 +645,12 @@ export function ClassroomPage() {
       setAnswer(draft.choice);
       setTextAnswer(draft.text);
       setEditingSubmitted(true);
+      logTrace("draft_restore", {
+        problem_id: active.problemId,
+        problem_type: active.problemType,
+        choice_count: draft.choice.length,
+        text_len: draft.text.length,
+      });
     } else {
       const submittedAnswer = answerFromAttempt(active, localSubmitted[active.problemId]);
       if (Array.isArray(submittedAnswer)) {
@@ -601,9 +691,14 @@ export function ClassroomPage() {
       : undefined;
     if (!currentDraft) setFocusedProblemId(newest);
     setNewProblemId(newest);
+    logTrace("new_problem", {
+      problem_id: newest,
+      problem_type: newestProblem?.problemType,
+      slide_index: newestProblem?.slide_index,
+    });
     toast(`新题已发布：${typeLabel(newestProblem?.problemType ?? 0)}`, "info");
     playNewProblemAlert();
-  }, [publishedProblems, problemMap, snapshot, toast]);
+  }, [logTrace, publishedProblems, problemMap, snapshot, toast]);
 
   useEffect(() => {
     const base = snapshot?.course_name || queryCourse || "课堂";
@@ -619,12 +714,13 @@ export function ClassroomPage() {
     const dirty = Object.keys(drafts).length > 0;
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      logTrace("beforeunload_guard", { drafts: Object.keys(drafts).length });
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [drafts]);
+  }, [drafts, logTrace]);
 
   useEffect(() => {
     const adjacent = [currentIndex - 1, currentIndex + 1, currentIndex + 2];
@@ -697,6 +793,7 @@ export function ClassroomPage() {
     const next = removeDraft(account, lesson, active.problemId);
     draftsRef.current = next;
     setDrafts(next);
+    logTrace("draft_clear", { problem_id: active.problemId });
     if (activeSubmitted) {
       const submittedAnswer = answerFromAttempt(active, localSubmitted[active.problemId]);
       if (Array.isArray(submittedAnswer)) {
@@ -718,6 +815,12 @@ export function ClassroomPage() {
   }
 
   function selectProblem(problem: ClassroomProblem) {
+    logTrace("problem_select", {
+      problem_id: problem.problemId,
+      problem_type: problem.problemType,
+      published: problem.published !== false,
+      submitted: Boolean(problem.submitted),
+    });
     setFocusedProblemId(problem.problemId);
     setNewProblemId(null);
     const submitted = localSubmitted[problem.problemId] ?? problem.submitted;
@@ -760,6 +863,15 @@ export function ClassroomPage() {
     setBusy(true);
     setLatePrompt(false);
     setResubmitPrompt(false);
+    logTrace("submit_start", {
+      problem_id: pending.problemId,
+      problem_type: pending.problemType,
+      late: pending.late,
+      result_type: Array.isArray(pending.result) ? "array" : "string",
+      result_len: Array.isArray(pending.result)
+        ? pending.result.length
+        : pending.result.length,
+    });
     try {
       const response = await api.post<{ message: string; late: boolean }>(
         `/api/accounts/${account}/lessons/${lesson}/classroom/answers`,
@@ -786,6 +898,11 @@ export function ClassroomPage() {
       setDrafts(nextDrafts);
       setEditingSubmitted(false);
       setPendingSubmission(null);
+      logTrace("submit_success", {
+        problem_id: pending.problemId,
+        late: response.late,
+        message: response.message,
+      });
       toast(response.message, response.late ? "info" : "success");
       await fetchState();
     } catch (err) {
@@ -797,10 +914,17 @@ export function ClassroomPage() {
           toast("题目已变化，已刷新课堂状态", "info");
           await fetchState();
         } else {
+          logTrace("submit_error", {
+            problem_id: pending.problemId,
+            code: err.code,
+            status: err.status,
+            message: err.message,
+          });
           toast(err.message, "error");
           await fetchState();
         }
       } else {
+        logTrace("submit_error", { problem_id: pending.problemId, message: "network" });
         toast("提交失败，请稍后重试", "error");
       }
     } finally {
@@ -814,10 +938,12 @@ export function ClassroomPage() {
     if (!pending) return;
     setPendingSubmission(pending);
     if (activeSubmitted) {
+      logTrace("resubmit_prompt", { problem_id: pending.problemId, late: pending.late });
       setResubmitPrompt(true);
       return;
     }
     if (pending.late) {
+      logTrace("late_prompt", { problem_id: pending.problemId });
       setLatePrompt(true);
       return;
     }
@@ -844,6 +970,7 @@ export function ClassroomPage() {
     try {
       const data = await api.post<ClassroomSnapshot>(refreshUrl);
       applySnapshot(data);
+      logTrace("ppt_refresh", { error: Boolean(data.error), slides: data.slides.length });
       toast(data.error ? "课件重载失败，请查看提示" : "课件已重新加载", data.error ? "error" : "success");
     } catch (err) {
       toast(errorMessage(err, "课件重新加载失败"), "error");
@@ -884,11 +1011,13 @@ export function ClassroomPage() {
 
   async function toggleFullscreen() {
     if (document.fullscreenElement) {
+      logTrace("fullscreen_exit", {});
       await document.exitFullscreen();
       return;
     }
     try {
       await stageRef.current?.requestFullscreen();
+      logTrace("fullscreen_enter", {});
     } catch {
       toast("当前浏览器不支持全屏", "info");
     }
@@ -1125,7 +1254,13 @@ export function ClassroomPage() {
                   className="ppt-image"
                   src={currentSlide.image_url}
                   alt={`第 ${currentSlide.index} 页`}
-                  onError={() => setImageError(true)}
+                  onError={() => {
+                    setImageError(true);
+                    logTrace("ppt_image_error", {
+                      slide_index: currentSlide.index,
+                      retry: imageRetry,
+                    });
+                  }}
                   draggable={false}
                   style={
                     zoom > 1
@@ -1147,6 +1282,9 @@ export function ClassroomPage() {
                       onClick={() => {
                         setImageError(false);
                         setImageRetry((value) => value + 1);
+                        logTrace("ppt_image_retry", {
+                          slide_index: currentSlide?.index ?? null,
+                        });
                       }}
                     >
                       重试本页
