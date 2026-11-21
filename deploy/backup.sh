@@ -65,6 +65,7 @@ backup_database "$TMP_DIR/app.db"
 
 cp -a "$ROOT_DIR/data/encryption.key" "$TMP_DIR/" 2>/dev/null || true
 cp -a "$ROOT_DIR/data/secret.key" "$TMP_DIR/" 2>/dev/null || true
+cp -a "$ROOT_DIR/data/vapid_private.pem" "$TMP_DIR/" 2>/dev/null || true
 cp -a "$ROOT_DIR/data/logs" "$TMP_DIR/logs" 2>/dev/null || true
 
 ARCHIVE="$BACKUP_DIR/rainclass-$STAMP.tar.gz"

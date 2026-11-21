@@ -102,6 +102,7 @@ class AccountOut(BaseModel):
     school: str | None = None
     status: str
     last_verified_at: datetime | None = None
+    last_inspected_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

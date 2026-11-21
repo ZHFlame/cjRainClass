@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.core.crypto import get_cipher
 from app.core.logging import configure_logging
 from app.db.session import init_db
+from app.services.inspector import CookieInspector
 from app.services.qr_login import QrLoginManager
 
 log = logging.getLogger("rainclass.app")
@@ -23,8 +24,11 @@ log = logging.getLogger("rainclass.app")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    app.state.inspector = CookieInspector()
+    app.state.inspector.start()
     log.info("应用启动，数据目录=%s", app.state.settings.data_dir)
     yield
+    app.state.inspector.stop()
     app.state.qr_manager.shutdown()
     log.info("应用停止")
 

@@ -5,6 +5,8 @@ import tempfile
 
 os.environ.setdefault("YKT_DATA_DIR", tempfile.mkdtemp(prefix="ykt-test-"))
 os.environ.setdefault("YKT_LOG_LEVEL", "WARNING")
+os.environ.setdefault("YKT_INSPECT_ENABLED", "false")
+os.environ.setdefault("YKT_PUSH_ENABLED", "false")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

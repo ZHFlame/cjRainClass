@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     request_timeout: float = 45.0
     qr_ttl_seconds: int = 180
     log_level: str = "INFO"
+    inspect_enabled: bool = True
+    inspect_initial_delay_seconds: int = 60
+    inspect_interval_hours: float = 24.0
+    inspect_limit: int = 100
+    push_enabled: bool = True
+    push_subject: str = "mailto:admin@example.com"
     frontend_dist: Path = ROOT_DIR / "frontend" / "dist"
     cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
 
@@ -86,6 +92,10 @@ class Settings(BaseSettings):
     @property
     def frontend_dist_path(self) -> Path:
         return Path(self.frontend_dist).expanduser().resolve()
+
+    @property
+    def vapid_private_key_path(self) -> Path:
+        return self.data_dir / "vapid_private.pem"
 
 
 @lru_cache

@@ -259,13 +259,38 @@ class RainClassAuth:
 
     # ---------- 会话 ----------
 
-    def validate_session(self) -> dict[str, Any] | None:
+    def validate_session(
+        self, *, raise_on_transport: bool = False
+    ) -> dict[str, Any] | None:
+        """校验会话。
+
+        raise_on_transport=True 时，网络错误/上游 5xx 会抛出异常，供每日巡检
+        区分“Cookie 真的失效”和“临时网络故障”，避免误标账号失效。
+        """
         self.ensure_csrf_token()
         try:
             response = self.client.get("/api/v3/user/basic-info")
-            data = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
+        except httpx.HTTPError as exc:
+            if raise_on_transport:
+                raise
             log.warning("Cookie 校验请求失败: %s", exc)
+            return None
+
+        if response.status_code in (401, 403):
+            log.info("Cookie 已失效: HTTP %s", response.status_code)
+            return None
+        if response.status_code >= 500:
+            if raise_on_transport:
+                raise RuntimeError(f"上游返回 HTTP {response.status_code}")
+            log.warning("Cookie 校验遇到上游 HTTP %s", response.status_code)
+            return None
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            if raise_on_transport:
+                raise
+            log.warning("Cookie 校验响应不是 JSON: %s", exc)
             return None
 
         if data.get("code") != 0 or not data.get("data"):

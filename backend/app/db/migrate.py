@@ -48,4 +48,12 @@ def migrate_sqlite(engine: Engine) -> None:
             # 旧版本只允许初始化一个管理员，不存在普通用户。
             conn.exec_driver_sql("UPDATE users SET role = 'admin'")
 
-    log.info("users 表多用户字段迁移完成")
+        account_columns = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(accounts)")
+        }
+        if account_columns and "last_inspected_at" not in account_columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE accounts ADD COLUMN last_inspected_at DATETIME"
+            )
+
+    log.info("数据库字段迁移完成")

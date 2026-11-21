@@ -55,3 +55,39 @@ def test_migrate_old_single_admin_schema(tmp_path) -> None:
             text("SELECT role FROM users WHERE username = '20260001'")
         ).scalar_one()
         assert role == "user"
+
+
+def test_migrate_adds_account_inspection_column(tmp_path) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'old-accounts.db'}")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE users (
+                id INTEGER NOT NULL PRIMARY KEY,
+                username VARCHAR(64) NOT NULL UNIQUE,
+                password_hash VARCHAR(255) NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE accounts (
+                id INTEGER NOT NULL PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                ykt_uid VARCHAR(64) NOT NULL,
+                name VARCHAR(128) NOT NULL,
+                cookies_enc TEXT NOT NULL,
+                status VARCHAR(16) NOT NULL
+            )
+            """
+        )
+
+    migrate_sqlite(engine)
+
+    with engine.begin() as conn:
+        columns = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(accounts)")
+        }
+        assert "last_inspected_at" in columns
