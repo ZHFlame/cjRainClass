@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { api, setCsrfToken } from "./api";
+import type { Me, SetupStatus } from "./types";
+import { Layout } from "./components/Layout";
+import { ToastProvider } from "./components/Toast";
+import { SetupPage } from "./pages/SetupPage";
+import { LoginPage } from "./pages/LoginPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { AccountsPage } from "./pages/AccountsPage";
+import { HistoryPage } from "./pages/HistoryPage";
+import { SettingsPage } from "./pages/SettingsPage";
+
+interface BootState {
+  loading: boolean;
+  initialized: boolean;
+  me: Me | null;
+}
+
+function App() {
+  const [boot, setBoot] = useState<BootState>({
+    loading: true,
+    initialized: false,
+    me: null,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const status = await api.get<SetupStatus>("/api/setup/status");
+        if (cancelled) return;
+        if (!status.initialized) {
+          setBoot({ loading: false, initialized: false, me: null });
+          return;
+        }
+        try {
+          const me = await api.get<Me>("/api/auth/me");
+          if (cancelled) return;
+          setCsrfToken(me.csrf_token);
+          setBoot({ loading: false, initialized: true, me });
+        } catch {
+          if (!cancelled) setBoot({ loading: false, initialized: true, me: null });
+        }
+      } catch {
+        if (!cancelled) setBoot({ loading: false, initialized: true, me: null });
+      }
+    }
+
+    load();
+
+    function onUnauthorized() {
+      setCsrfToken("");
+      setBoot((current) => ({ ...current, me: null }));
+    }
+    window.addEventListener("auth:unauthorized", onUnauthorized);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("auth:unauthorized", onUnauthorized);
+    };
+  }, []);
+
+  function handleAuthed(me: Me) {
+    setCsrfToken(me.csrf_token);
+    setBoot({ loading: false, initialized: true, me });
+  }
+
+  function handleLogout() {
+    setCsrfToken("");
+    setBoot((current) => ({ ...current, me: null }));
+  }
+
+  if (boot.loading) {
+    return (
+      <div className="boot-screen">
+        <span className="spinner" />
+        <p>正在启动签到台…</p>
+      </div>
+    );
+  }
+
+  if (!boot.initialized) {
+    return (
+      <ToastProvider>
+        <SetupPage onDone={handleAuthed} />
+      </ToastProvider>
+    );
+  }
+
+  if (!boot.me) {
+    return (
+      <ToastProvider>
+        <LoginPage onDone={handleAuthed} />
+      </ToastProvider>
+    );
+  }
+
+  return (
+    <ToastProvider>
+      <BrowserRouter>
+        <Layout me={boot.me} onLogout={handleLogout}>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/accounts" element={<AccountsPage />} />
+            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Layout>
+      </BrowserRouter>
+    </ToastProvider>
+  );
+}
+
+export default App;
