@@ -17,8 +17,10 @@ def health(db: Session = Depends(get_db)) -> dict:
         database = "ok"
     except Exception:  # noqa: BLE001
         database = "error"
+    settings = get_settings()
     return {
         "status": "ok" if database == "ok" else "degraded",
-        "version": get_settings().version,
+        "version": settings.version,
         "database": database,
+        "classroom_trace": settings.classroom_trace,
     }
