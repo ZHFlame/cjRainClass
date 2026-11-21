@@ -1,7 +1,9 @@
 ARG NODE_IMAGE=node:22-alpine
 ARG PYTHON_IMAGE=python:3.13-slim
-# 可选：PyPI 镜像，例如 http://mirrors.aliyun.com/pypi/simple
+# 可选：PyPI 镜像，例如 https://mirrors.aliyun.com/pypi/simple
 ARG PIP_INDEX_URL=
+# 可选：Debian APT 镜像，例如 mirrors.aliyun.com
+ARG APT_MIRROR=
 
 # ---------- 前端构建 ----------
 FROM ${NODE_IMAGE} AS frontend-build
@@ -16,6 +18,7 @@ RUN npm run build
 FROM ${PYTHON_IMAGE} AS runtime
 
 ARG PIP_INDEX_URL
+ARG APT_MIRROR
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -24,7 +27,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TZ=Asia/Shanghai \
     LANG=C.UTF-8
 
-RUN apt-get update \
+RUN if [ -n "$APT_MIRROR" ]; then \
+        for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do \
+            [ -f "$file" ] && sed -i "s|deb.debian.org|$APT_MIRROR|g" "$file"; \
+        done; \
+    fi \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini tzdata \
     && rm -rf /var/lib/apt/lists/*
 

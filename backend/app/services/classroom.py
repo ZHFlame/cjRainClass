@@ -143,7 +143,7 @@ def fetch_images(account_id: int, urls: list[str]) -> list[tuple[bytes, str]]:
                 if not response.content:
                     raise ClassroomError("PPT 图片为空", code="IMAGE_EMPTY")
                 results.append((response.content, content_type))
-            persist_session_cookies(db, account, auth, cipher)
+            # 图片 CDN 不会轮换 Cookie；避免为每张 PPT 写一次数据库。
             return results
         finally:
             auth.close()

@@ -195,6 +195,7 @@ docker compose start app
 - 后端健康检查：`docker compose ps` 中 app 应为 `healthy`。
 - 校验 Compose 配置：`docker compose config`。
 - 如果 Docker Hub 拉取失败，可在 `.env` 中取消注释 `NODE_IMAGE`、`PYTHON_IMAGE`、`CADDY_IMAGE`，改用可用的镜像站。
+- 如果构建时 APT/PyPI 很慢，可在 `.env` 设置 `APT_MIRROR=mirrors.aliyun.com`、`PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple`，然后重新构建。
 - 应用必须单 worker；Compose 已固定为 `--workers 1`，不要额外扩容 app 副本。
 
 ## 配置
