@@ -20,7 +20,7 @@ dependencies = [
     "python-multipart>=0.0.12,<1",
     "truststore>=0.10,<1",
     "pywebpush>=2.0,<3",
-    "websockets>=14,<18",
+    "websockets>=17,<18",
     "pillow>=11,<13",
 ]
 
