@@ -88,6 +88,14 @@ export function SettingsPage({ me }: SettingsPageProps) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (window.location.hash === "#install") {
+      window.requestAnimationFrame(() => {
+        document.getElementById("install")?.scrollIntoView({ block: "start" });
+      });
+    }
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     api
       .get<AppSettings>("/api/settings")

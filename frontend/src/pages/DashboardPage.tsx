@@ -249,7 +249,10 @@ export function DashboardPage() {
         <div>
           <p className="eyebrow">Dashboard</p>
           <h1>进行中的课堂</h1>
-          <p className="muted">选择一个账号，查看当前正在上课的课堂，逐个手动签到。</p>
+          <p className="muted">
+            选择一个账号，查看当前正在上课的课堂，逐个手动签到。想更方便？
+            <Link className="inline-link" to="/settings#install">安装为 App</Link>
+          </p>
         </div>
         <div className="head-actions">
           {lastUpdated ? (

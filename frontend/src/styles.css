@@ -522,6 +522,21 @@ ul {
 
 /* ---------- disclaimer ---------- */
 
+.inline-link {
+  margin-left: 4px;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.inline-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#install {
+  scroll-margin-top: 86px;
+}
+
 .disclaimer {
   display: flex;
   align-items: flex-start;
