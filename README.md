@@ -219,6 +219,26 @@ docker compose -f docker-compose.yml -f deploy/bt/docker-compose.bt.yml up -d --
 ./deploy/bt/release.sh root@your-server
 ```
 
+### Debian 13 + 宝塔面板（原生 systemd，不使用 Docker）
+
+如果不想用 Docker，可以直接用系统 Python venv + systemd 运行应用，宝塔 Nginx
+继续负责 HTTPS 和反向代理：
+
+```bash
+# 详细步骤见
+# deploy/native/README.md
+```
+
+关键点：
+
+- 应用以独立用户 `rainclass` 运行，只监听 `127.0.0.1:8000`；
+- `.venv` 安装 `backend`，`frontend/dist` 由 `npm run build` 生成；
+- `rainclass.service` 固定单 worker；
+- 更新脚本会备份、拉代码、按需装依赖、构建前端、重启并做健康检查。
+
+完整步骤、systemd 配置和 Nginx 模板见
+[deploy/native/README.md](deploy/native/README.md)。
+
 ## 配置
 
 后端读取环境变量（前缀 `YKT_`）或 `backend/.env`：
@@ -360,6 +380,7 @@ deploy/
   Caddyfile       # Caddy 反向代理与安全响应头
   backup.sh       # SQLite 在线备份脚本
   bt/             # Debian 13 + 宝塔 Nginx 部署（compose/反代/发布脚本）
+  native/         # Debian 13 + 宝塔原生 systemd 部署（不使用 Docker）
 Dockerfile        # 多阶段构建（前端 + 后端）
 docker-compose.yml
 data/             # 运行数据（自动生成，已忽略）

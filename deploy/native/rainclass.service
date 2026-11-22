@@ -1,0 +1,54 @@
+[Unit]
+Description=RainClass Web (FastAPI + built frontend)
+Documentation=file:///www/wwwroot/rainclass/deploy/native/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=rainclass
+Group=rainclass
+WorkingDirectory=/www/wwwroot/rainclass
+
+# 应用配置。文件属主建议 root:rainclass，权限 640。
+EnvironmentFile=/www/wwwroot/rainclass/.env
+Environment=PYTHONPATH=/www/wwwroot/rainclass/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Shanghai
+Environment=LANG=C.UTF-8
+
+# 只监听本机，由宝塔 Nginx 反向代理；固定单 worker。
+# --forwarded-allow-ips 只信任本机 Nginx。
+ExecStart=/www/wwwroot/rainclass/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --workers 1 \
+    --proxy-headers \
+    --forwarded-allow-ips=127.0.0.1
+
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+KillSignal=SIGINT
+UMask=0077
+LimitNOFILE=65535
+
+# 基本加固：代码目录只读，只有 data 可写。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/www/wwwroot/rainclass/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

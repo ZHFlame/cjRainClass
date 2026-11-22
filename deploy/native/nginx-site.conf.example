@@ -1,0 +1,51 @@
+# 宝塔站点配置示例（原生 systemd 部署，不使用 Docker）
+#
+# 使用方法：
+#   1. 把 YOUR_DOMAIN 替换为真实域名，例如 rain.fxdev.cn；
+#   2. 把 /www/wwwroot/YOUR_DOMAIN 替换为宝塔站点根目录；
+#   3. 证书路径按宝塔 SSL 面板实际路径修改；
+#   4. 确认仓库路径是 /www/wwwroot/rainclass，否则修改最后一行 include；
+#   5. nginx -t 通过后再 reload。
+#
+# 这份配置只负责 HTTPS 和反向代理；应用由 systemd 托管在 127.0.0.1:8000。
+
+server {
+    listen 80;
+    server_name YOUR_DOMAIN;
+    root /www/wwwroot/YOUR_DOMAIN;
+    server_tokens off;
+
+    # 宝塔证书申请/续签文件验证配置。
+    # 如果该 include 文件不存在，先在宝塔 SSL 页面重新部署证书。
+    include /www/server/panel/vhost/nginx/well-known/YOUR_DOMAIN.conf;
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+
+    access_log /www/wwwlogs/YOUR_DOMAIN.log;
+    error_log  /www/wwwlogs/YOUR_DOMAIN.error.log;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name YOUR_DOMAIN;
+    server_tokens off;
+
+    ssl_certificate     /www/server/panel/vhost/cert/YOUR_DOMAIN/fullchain.pem;
+    ssl_certificate_key /www/server/panel/vhost/cert/YOUR_DOMAIN/privkey.pem;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # 复用仓库里的反代/SSE/安全响应头片段。
+    # 其中包含 location ^~ / 和 ACME location，不要再手写第二份。
+    include /www/wwwroot/rainclass/deploy/bt/nginx-location.conf;
+
+    access_log /www/wwwlogs/YOUR_DOMAIN.log;
+    error_log  /www/wwwlogs/YOUR_DOMAIN.error.log;
+}
