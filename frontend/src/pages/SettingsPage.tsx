@@ -3,7 +3,7 @@ import { api, ApiError } from "../api";
 import type { AppSettings, Me } from "../types";
 import { useToast } from "../components/Toast";
 import { ShieldIcon } from "../components/Icons";
-import { useInstallPrompt } from "../lib/pwa";
+import { PwaInstallGuide } from "../components/PwaInstallGuide";
 import { useTheme, type Theme } from "../lib/theme";
 import {
   disablePush,
@@ -19,7 +19,6 @@ interface SettingsPageProps {
 
 export function SettingsPage({ me }: SettingsPageProps) {
   const toast = useToast();
-  const { canInstall, installed, install } = useInstallPrompt();
   const { theme, resolved, setTheme } = useTheme();
   const [pushState, setPushState] = useState({
     supported: false,
@@ -219,31 +218,7 @@ export function SettingsPage({ me }: SettingsPageProps) {
           </div>
         </section>
 
-        <section className="card settings-card full">
-          <div className="card-head">
-            <h2>安装到桌面</h2>
-            <span className={`badge ${installed ? "badge-success" : "badge-info"}`}>
-              {installed ? "已安装" : "PWA"}
-            </span>
-          </div>
-          {installed ? (
-            <p className="muted small">当前已以独立应用方式运行。签到功能在桌面图标中同样可用。</p>
-          ) : canInstall ? (
-            <div className="install-row">
-              <p className="muted small">
-                安装到桌面后可以像普通 App 一样打开，离线时也能显示应用外壳。
-              </p>
-              <button className="btn btn-primary" onClick={install}>
-                安装到桌面
-              </button>
-            </div>
-          ) : (
-            <p className="muted small">
-              在浏览器菜单中选择“添加到主屏幕 / 安装应用”。iPhone 请使用 Safari 的分享菜单 → “添加到主屏幕”。
-              需要 HTTPS（本机 127.0.0.1 也可以）。
-            </p>
-          )}
-        </section>
+        <PwaInstallGuide />
 
         <section className="card settings-card full">
           <div className="card-head">

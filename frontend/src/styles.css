@@ -1057,6 +1057,126 @@ ul {
   line-height: 1.6;
 }
 
+.install-lead {
+  max-width: 760px;
+  line-height: 1.65;
+  margin-bottom: 14px;
+}
+
+.install-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.install-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 16px 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.install-tab {
+  min-height: 36px;
+  padding: 7px 13px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.install-tab:hover {
+  color: var(--text);
+}
+
+.install-tab.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-soft);
+}
+
+.install-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-step-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #475467;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.install-step-list li > span {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.install-step-list p {
+  margin: 0;
+}
+
+.install-note {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.install-warning {
+  margin: 12px 0;
+}
+
+.install-installed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--success-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.install-installed svg {
+  flex: 0 0 auto;
+  color: var(--success);
+}
+
+.install-installed p {
+  margin: 0;
+}
+
 .plain-list {
   padding-left: 18px;
   display: flex;
@@ -1632,6 +1752,15 @@ ul {
 
   .settings-grid {
     grid-template-columns: 1fr;
+  }
+
+  .install-tabs {
+    width: 100%;
+  }
+
+  .install-tab {
+    flex: 1;
+    padding-inline: 8px;
   }
 
   .mobile-nav {
