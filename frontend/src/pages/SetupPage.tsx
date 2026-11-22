@@ -55,7 +55,7 @@ export function SetupPage({ onDone }: SetupPageProps) {
           <span className="brand-mark large">R</span>
           <div>
             <h1>RainClass</h1>
-            <p>个人自托管 · 首次初始化</p>
+            <p>首次初始化</p>
           </div>
         </div>
 

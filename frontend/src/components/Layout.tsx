@@ -61,7 +61,6 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
             <span className="brand-mark">R</span>
             <span className="brand-text">
               <strong>RainClass</strong>
-              <small>个人自托管</small>
             </span>
           </div>
 

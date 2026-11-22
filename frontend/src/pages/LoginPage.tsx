@@ -39,7 +39,7 @@ export function LoginPage({ onDone }: LoginPageProps) {
           <span className="brand-mark large">R</span>
           <div>
             <h1>RainClass</h1>
-            <p>个人自托管 · 用户登录</p>
+            <p>用户登录</p>
           </div>
         </div>
 

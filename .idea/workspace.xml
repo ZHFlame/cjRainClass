@@ -4,16 +4,7 @@
     <option name="autoReloadType" value="ALL" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="4b8269f5-cbb1-44ce-9035-f23bb999e452" name="更改" comment="">
-      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/lesson.py" beforeDir="false" afterPath="$PROJECT_DIR$/lesson.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/login_qr.jpg" beforeDir="false" afterPath="$PROJECT_DIR$/login_qr.jpg" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/logs/rainclass.log" beforeDir="false" afterPath="$PROJECT_DIR$/logs/rainclass.log" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/rainclass_auth.py" beforeDir="false" afterPath="$PROJECT_DIR$/rainclass_auth.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/rainclass_auth_web.py" beforeDir="false" afterPath="$PROJECT_DIR$/rainclass_auth_web.py" afterDir="false" />
-    </list>
+    <list default="true" id="4b8269f5-cbb1-44ce-9035-f23bb999e452" name="更改" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -145,7 +136,7 @@
       <updated>1794989777934</updated>
       <workItem from="1795058782330" duration="93000" />
       <workItem from="1795058908497" duration="10000" />
-      <workItem from="1795058942559" duration="43182000" />
+      <workItem from="1795058942559" duration="44049000" />
     </task>
     <servers />
   </component>
@@ -164,7 +155,7 @@
     </option>
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
-    <SUITE FILE_PATH="coverage/cjRainClass$main.coverage" NAME="main 覆盖结果" MODIFIED="1795161719813" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/cjRainClass$main.coverage" NAME="main 覆盖结果" MODIFIED="1795180227715" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/cjRainClass$rainclass_auth.coverage" NAME="rainclass_auth 覆盖结果" MODIFIED="1795140047389" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/cjRainClass$lesson.coverage" NAME="lesson 覆盖结果" MODIFIED="1795161679461" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
   </component>
