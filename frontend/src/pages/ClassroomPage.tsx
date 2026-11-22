@@ -706,7 +706,7 @@ export function ClassroomPage() {
       ? `新题 · ${base}`
       : `${base} · 课堂`;
     return () => {
-      document.title = "雨课堂签到台";
+      document.title = "RainClass";
     };
   }, [active?.problemId, newProblemId, queryCourse, snapshot?.course_name]);
 

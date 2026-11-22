@@ -42,7 +42,7 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
         @app.get("/", include_in_schema=False)
         def root() -> dict[str, str]:
             return {
-                "message": "雨课堂签到台后端已启动；前端尚未构建。",
+                "message": "RainClass 后端已启动；前端尚未构建。",
                 "docs": "/docs",
                 "health": "/api/health",
             }

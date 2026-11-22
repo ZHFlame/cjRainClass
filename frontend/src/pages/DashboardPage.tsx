@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import type { Account, Checkin, Classroom, LessonsResponse } from "../types";
+import { Disclaimer } from "../components/Disclaimer";
 import { useToast } from "../components/Toast";
 import { Modal } from "../components/Modal";
 import { BookIcon, RefreshIcon } from "../components/Icons";
@@ -442,6 +443,8 @@ export function DashboardPage() {
           </section>
         </>
       )}
+
+      <Disclaimer />
 
       <Modal
         open={dynamicPrompt !== null}

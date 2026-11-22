@@ -58,9 +58,9 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <span className="brand-mark">雨</span>
+            <span className="brand-mark">R</span>
             <span className="brand-text">
-              <strong>雨课堂签到台</strong>
+              <strong>RainClass</strong>
               <small>个人自托管</small>
             </span>
           </div>

@@ -89,7 +89,7 @@ def test_push(
         db,
         user.id,
         {
-            "title": "雨课堂签到台",
+            "title": "RainClass",
             "body": "测试通知：推送配置成功。",
             "url": "/settings",
             "tag": "push-test",

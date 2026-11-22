@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
+import { Disclaimer } from "../components/Disclaimer";
 import type { Me } from "../types";
 import { ShieldIcon } from "../components/Icons";
 
@@ -51,9 +52,9 @@ export function SetupPage({ onDone }: SetupPageProps) {
       <div className="auth-orb orb-b" />
       <div className="auth-card">
         <div className="auth-brand">
-          <span className="brand-mark large">雨</span>
+          <span className="brand-mark large">R</span>
           <div>
-            <h1>雨课堂签到台</h1>
+            <h1>RainClass</h1>
             <p>个人自托管 · 首次初始化</p>
           </div>
         </div>
@@ -123,6 +124,8 @@ export function SetupPage({ onDone }: SetupPageProps) {
         <p className="muted small center">
           数据保存在本机 data/ 目录；雨课堂 Cookie 使用 Fernet 加密后落库。
         </p>
+
+        <Disclaimer compact />
       </div>
     </div>
   );

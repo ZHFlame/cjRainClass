@@ -84,7 +84,7 @@ function App() {
     return (
       <div className="boot-screen">
         <span className="spinner" />
-        <p>正在启动签到台…</p>
+        <p>正在启动 RainClass…</p>
       </div>
     );
   }

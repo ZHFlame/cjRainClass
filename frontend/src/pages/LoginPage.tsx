@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
+import { Disclaimer } from "../components/Disclaimer";
 import type { Me } from "../types";
 
 interface LoginPageProps {
@@ -35,9 +36,9 @@ export function LoginPage({ onDone }: LoginPageProps) {
       <div className="auth-orb orb-b" />
       <div className="auth-card">
         <div className="auth-brand">
-          <span className="brand-mark large">雨</span>
+          <span className="brand-mark large">R</span>
           <div>
-            <h1>雨课堂签到台</h1>
+            <h1>RainClass</h1>
             <p>个人自托管 · 用户登录</p>
           </div>
         </div>
@@ -76,6 +77,8 @@ export function LoginPage({ onDone }: LoginPageProps) {
         <p className="muted small center">
           本应用不开放注册。账号由管理员创建；登录后可在“账号”页扫码添加自己的雨课堂账号。
         </p>
+
+        <Disclaimer compact />
       </div>
     </div>
   );

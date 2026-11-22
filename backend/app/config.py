@@ -47,7 +47,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "雨课堂签到台"
+    app_name: str = "RainClass"
     version: str = "0.1.0"
     data_dir: Path = Field(default=ROOT_DIR / "data")
     database_url: str = ""

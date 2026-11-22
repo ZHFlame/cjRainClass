@@ -520,6 +520,34 @@ ul {
   margin-top: 2px;
 }
 
+/* ---------- disclaimer ---------- */
+
+.disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.disclaimer strong {
+  flex: 0 0 auto;
+  color: var(--text);
+}
+
+.disclaimer p {
+  margin: 0;
+}
+
+.disclaimer.compact {
+  margin-top: 16px;
+}
+
 .alert {
   padding: 12px 14px;
   border-radius: 12px;

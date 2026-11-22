@@ -1,4 +1,4 @@
-const CACHE = "ykt-shell-v4";
+const CACHE = "ykt-shell-v5";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -65,7 +65,7 @@ self.addEventListener("push", (event) => {
   }
   if (!payload || typeof payload !== "object") payload = {};
 
-  const title = payload.title || "雨课堂签到台";
+  const title = payload.title || "RainClass";
   const options = {
     body: payload.body || "你有一条新通知",
     icon: "/icons/icon-192.png",

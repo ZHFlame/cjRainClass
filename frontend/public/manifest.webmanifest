@@ -1,7 +1,7 @@
 {
-  "name": "雨课堂签到台",
-  "short_name": "签到台",
-  "description": "个人自托管的雨课堂签到台",
+  "name": "RainClass",
+  "short_name": "RainClass",
+  "description": "个人自托管的 RainClass 课堂工具",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",
