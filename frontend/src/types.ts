@@ -26,6 +26,7 @@ export interface Account {
   name: string;
   school_number: string | null;
   school: string | null;
+  has_avatar: boolean;
   status: "active" | "expired" | string;
   last_verified_at: string | null;
   last_inspected_at: string | null;

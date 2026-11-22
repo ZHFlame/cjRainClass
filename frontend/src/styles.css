@@ -248,6 +248,19 @@ ul {
   font-size: 18px;
 }
 
+.account-avatar {
+  display: block;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.account-avatar-small {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+
 .user-name {
   font-size: 13.5px;
   color: #475467;

@@ -55,6 +55,10 @@ def migrate_sqlite(engine: Engine) -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE accounts ADD COLUMN last_inspected_at DATETIME"
             )
+        if account_columns and "avatar_url" not in account_columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE accounts ADD COLUMN avatar_url VARCHAR(2048)"
+            )
 
         checkin_columns = {
             row[1]

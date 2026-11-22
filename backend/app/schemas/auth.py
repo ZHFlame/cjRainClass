@@ -101,6 +101,7 @@ class AccountOut(BaseModel):
     name: str
     school_number: str | None = None
     school: str | None = None
+    has_avatar: bool = False
     status: str
     last_verified_at: datetime | None = None
     last_inspected_at: datetime | None = None

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import type { Account, Checkin, Classroom, LessonsResponse } from "../types";
+import { AccountAvatar } from "../components/AccountAvatar";
 import { Disclaimer } from "../components/Disclaimer";
 import { useToast } from "../components/Toast";
 import { Modal } from "../components/Modal";
@@ -299,6 +300,7 @@ export function DashboardPage() {
                   onClick={() => setSelectedId(account.id)}
                 >
                   <span className={`status-dot ${account.status}`} />
+                  <AccountAvatar account={account} />
                   <span>{account.name}</span>
                   {account.school_number ? <small>{account.school_number}</small> : null}
                 </button>

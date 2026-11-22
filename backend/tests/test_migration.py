@@ -91,6 +91,7 @@ def test_migrate_adds_account_inspection_column(tmp_path) -> None:
             row[1] for row in conn.exec_driver_sql("PRAGMA table_info(accounts)")
         }
         assert "last_inspected_at" in columns
+        assert "avatar_url" in columns
 
 
 def test_migrate_adds_classroom_credentials_to_checkin_records(tmp_path) -> None:

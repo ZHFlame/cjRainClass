@@ -95,6 +95,7 @@ def test_verify_account_updates_profile_and_cookies(
                 "name": "新名字",
                 "schoolNumber": "20260001",
                 "school": "测试大学",
+                "avatar": "http://qn-sx.yuketang.cn/tougao_pic_test.png",
             }
 
         def export_cookies(self):
@@ -113,11 +114,15 @@ def test_verify_account_updates_profile_and_cookies(
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "新名字"
+    assert response.json()["has_avatar"] is True
 
     with SessionLocal() as db:
         account = db.get(Account, account_id)
         assert account is not None
         assert account.status == "active"
+        assert account.avatar_url == (
+            "https://qn-sx.yuketang.cn/tougao_pic_test.png"
+        )
         assert get_cipher().decrypt(account.cookies_enc)["sessionid"] == "rotated-cookie"
 
 
@@ -159,3 +164,33 @@ def test_delete_account(client: TestClient) -> None:
     )
     assert response.status_code == 204
     assert client.get("/api/accounts").json() == []
+
+
+def test_account_avatar_is_proxied(
+    client: TestClient, monkeypatch
+) -> None:
+    setup_admin(client)
+    account_id = _create_account()
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        account.avatar_url = "https://qn-sx.yuketang.cn/avatar.png"
+        db.commit()
+
+    monkeypatch.setattr(
+        accounts_api,
+        "fetch_avatar",
+        lambda url: (b"\x89PNG\r\n\x1a\navatar", "image/png"),
+    )
+    response = client.get(f"/api/accounts/{account_id}/avatar")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.content.startswith(b"\x89PNG")
+    assert "max-age=3600" in response.headers["cache-control"]
+
+
+def test_account_avatar_missing_returns_404(client: TestClient) -> None:
+    setup_admin(client)
+    account_id = _create_account()
+    response = client.get(f"/api/accounts/{account_id}/avatar")
+    assert response.status_code == 404

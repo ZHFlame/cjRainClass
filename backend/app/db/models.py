@@ -56,6 +56,7 @@ class Account(Base):
     name: Mapped[str] = mapped_column(String(128), default="未知用户")
     school_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
     school: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     cookies_enc: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="active")
     last_verified_at: Mapped[datetime | None] = mapped_column(
@@ -68,6 +69,10 @@ class Account(Base):
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, default=utcnow, onupdate=utcnow
     )
+
+    @property
+    def has_avatar(self) -> bool:
+        return bool(self.avatar_url)
 
     user: Mapped[User] = relationship(back_populates="accounts")
     checkins: Mapped[list[CheckinRecord]] = relationship(

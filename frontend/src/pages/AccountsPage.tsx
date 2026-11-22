@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import type { Account } from "../types";
+import { AccountAvatar } from "../components/AccountAvatar";
 import { useToast } from "../components/Toast";
 import { QrLoginModal } from "../components/QrLoginModal";
 import { PlusIcon, RefreshIcon, ShieldIcon, TrashIcon } from "../components/Icons";
@@ -114,7 +115,7 @@ export function AccountsPage() {
           {accounts.map((account) => (
             <article className="card account-card" key={account.id}>
               <div className="account-top">
-                <span className="avatar large">{account.name.slice(0, 1).toUpperCase()}</span>
+                <AccountAvatar account={account} size="large" />
                 <div className="account-title">
                   <h3>{account.name}</h3>
                   <p className="muted">

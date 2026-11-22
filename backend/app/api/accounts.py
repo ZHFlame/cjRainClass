@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -13,6 +14,7 @@ from app.db.models import Account, User
 from app.db.session import get_db
 from app.schemas.auth import AccountOut, QrSessionOut, QrStatusOut
 from app.services.accounts import AccountService
+from app.services.avatars import AvatarError, fetch_avatar
 from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
 from app.services.qr_login import QrLoginManager
@@ -42,6 +44,30 @@ def list_accounts(
         AccountOut.model_validate(account)
         for account in _service(db).list(user.id)
     ]
+
+
+@router.get("/{account_id}/avatar")
+async def account_avatar(
+    account_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """代理雨课堂头像，避免浏览器直接访问上游 CDN 和绕过 CSP。"""
+    account = _owned(db, user, account_id)
+    if not account.avatar_url:
+        raise HTTPException(status_code=404, detail="该账号没有头像")
+    try:
+        content, content_type = await asyncio.to_thread(
+            fetch_avatar, account.avatar_url
+        )
+    except AvatarError as exc:
+        log.warning("头像加载失败 account_id=%s: %s", account_id, exc)
+        raise HTTPException(status_code=404, detail="头像暂不可用") from exc
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.post("/qr", response_model=QrSessionOut, status_code=201)
