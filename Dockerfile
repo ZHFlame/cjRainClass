@@ -10,7 +10,8 @@ FROM ${NODE_IMAGE} AS frontend-build
 
 WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
@@ -22,7 +23,6 @@ ARG APT_MIRROR
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     TZ=Asia/Shanghai \
     LANG=C.UTF-8
@@ -38,10 +38,15 @@ RUN if [ -n "$APT_MIRROR" ]; then \
 
 WORKDIR /app
 
-COPY backend/ /app/backend/
-RUN pip install --no-cache-dir \
+# 先只复制打包元数据和最小包，安装依赖。这样日常改后端源码不会让 pip
+# 依赖层失效；BuildKit 的 pip 缓存也会跨构建复用。
+COPY backend/pyproject.toml /app/backend/pyproject.toml
+COPY backend/app/__init__.py /app/backend/app/__init__.py
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install \
     ${PIP_INDEX_URL:+--index-url "$PIP_INDEX_URL"} \
     /app/backend
+COPY backend/ /app/backend/
 
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 

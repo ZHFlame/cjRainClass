@@ -1,0 +1,17 @@
+# 宝塔 Nginx 反代模式。
+#
+# 用法：
+#   docker compose -f docker-compose.yml -f deploy/bt/docker-compose.bt.yml up -d --build
+#
+# 与默认 docker-compose.yml 的区别：
+#   - app 只绑定到宿主机 127.0.0.1，不直接暴露公网；
+#   - 不启动 Caddy，80/443 和证书交给宝塔 Nginx；
+#   - 可通过 .env 的 APP_PORT 修改本机端口。
+services:
+  app:
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+
+  caddy:
+    profiles:
+      - caddy

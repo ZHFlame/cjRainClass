@@ -200,6 +200,25 @@ docker compose start app
 - 如果构建时 APT/PyPI 很慢，可在 `.env` 设置 `APT_MIRROR=mirrors.aliyun.com`、`PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple`，然后重新构建。
 - 应用必须单 worker；Compose 已固定为 `--workers 1`，不要额外扩容 app 副本。
 
+### Debian 13 + 宝塔面板
+
+如果服务器已经用宝塔管理 Nginx 和 HTTPS，不要再启动上面的 Caddy。使用宝塔覆盖配置，
+只让 app 监听 `127.0.0.1:8000`，由宝塔站点反向代理并处理 SSE：
+
+```bash
+cp .env.example .env
+# 填 DOMAIN、HOST_UID/HOST_GID、APP_PORT、YKT_COOKIE_SECURE=true
+
+docker compose -f docker-compose.yml -f deploy/bt/docker-compose.bt.yml up -d --build
+```
+
+宝塔反向代理片段和完整步骤见
+[deploy/bt/README.md](deploy/bt/README.md)。上线后一条命令更新：
+
+```bash
+./deploy/bt/release.sh root@your-server
+```
+
 ## 配置
 
 后端读取环境变量（前缀 `YKT_`）或 `backend/.env`：
@@ -340,6 +359,7 @@ frontend/
 deploy/
   Caddyfile       # Caddy 反向代理与安全响应头
   backup.sh       # SQLite 在线备份脚本
+  bt/             # Debian 13 + 宝塔 Nginx 部署（compose/反代/发布脚本）
 Dockerfile        # 多阶段构建（前端 + 后端）
 docker-compose.yml
 data/             # 运行数据（自动生成，已忽略）

@@ -1,4 +1,6 @@
-.PHONY: install-backend install-frontend backend frontend build test debug check docker-up docker-down docker-logs docker-ps backup
+.PHONY: install-backend install-frontend backend frontend build test debug check docker-up docker-down docker-logs docker-ps backup bt-up bt-down bt-status bt-logs bt-update
+
+BT_COMPOSE = docker compose -f docker-compose.yml -f deploy/bt/docker-compose.bt.yml
 
 install-backend:
 	python3 -m venv .venv-backend
@@ -39,3 +41,19 @@ docker-ps:
 
 backup:
 	./deploy/backup.sh
+
+# 宝塔 Nginx 反代模式（不启动 Caddy）
+bt-up:
+	$(BT_COMPOSE) up -d --build app
+
+bt-down:
+	$(BT_COMPOSE) down
+
+bt-status:
+	$(BT_COMPOSE) ps
+
+bt-logs:
+	$(BT_COMPOSE) logs -f app
+
+bt-update:
+	./deploy/bt/update.sh
