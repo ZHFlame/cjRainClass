@@ -11,6 +11,7 @@ from app.api import (
     health,
     lessons,
     notifications,
+    plans,
     push,
     settings,
 )
@@ -24,5 +25,6 @@ api_router.include_router(lessons.router)
 api_router.include_router(checkins.router)
 api_router.include_router(classrooms.router)
 api_router.include_router(notifications.router)
+api_router.include_router(plans.router)
 api_router.include_router(push.router)
 api_router.include_router(settings.router)

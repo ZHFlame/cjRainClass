@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { api, setCsrfToken } from "./api";
 import type { Me, SetupStatus } from "./types";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { syncPushSubscription } from "./lib/push";
 import { Layout } from "./components/Layout";
 import { ToastProvider } from "./components/Toast";
 import { SetupPage } from "./pages/SetupPage";
@@ -12,6 +13,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LogsPage } from "./pages/LogsPage";
+import { PlansPage } from "./pages/PlansPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -65,6 +67,18 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!boot.me) return;
+    void syncPushSubscription();
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "push-subscription-change") {
+        void syncPushSubscription();
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, [boot.me]);
+
   function handleAuthed(me: Me) {
     setCsrfToken(me.csrf_token);
     setBoot({ loading: false, initialized: true, me });
@@ -113,6 +127,7 @@ function App() {
           <Layout me={boot.me} onLogout={handleLogout}>
             <Routes>
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/plans" element={<PlansPage />} />
               <Route path="/classroom/:accountId/:lessonId" element={<ClassroomPage />} />
               <Route path="/accounts" element={<AccountsPage />} />
               <Route path="/history" element={<HistoryPage me={boot.me} />} />

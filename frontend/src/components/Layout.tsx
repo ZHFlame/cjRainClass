@@ -4,6 +4,7 @@ import type { Me } from "../types";
 import { api } from "../api";
 import {
   BookIcon,
+  CalendarIcon,
   ClockIcon,
   GridIcon,
   LogoutIcon,
@@ -18,6 +19,7 @@ import { ThemeToggle } from "./ThemeToggle";
 
 const BASE_NAV = [
   { to: "/", label: "仪表盘", icon: GridIcon, end: true },
+  { to: "/plans", label: "计划", icon: CalendarIcon, end: false },
   { to: "/accounts", label: "账号", icon: UsersIcon, end: false },
   { to: "/history", label: "历史", icon: ClockIcon, end: false },
   { to: "/settings", label: "设置", icon: SettingsIcon, end: false },
@@ -38,7 +40,7 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
   const navigate = useNavigate();
   const online = useOnlineStatus();
   const nav = me.role === "admin"
-    ? [...BASE_NAV.slice(0, 3), ...ADMIN_NAV, BASE_NAV[3]]
+    ? [...BASE_NAV.slice(0, 4), ...ADMIN_NAV, BASE_NAV[4]]
     : BASE_NAV;
 
   async function handleLogout() {

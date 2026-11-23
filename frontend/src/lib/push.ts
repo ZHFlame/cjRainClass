@@ -29,14 +29,37 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return output;
 }
 
+const PUSH_PREF_KEY = "rainclass:push-preference";
+
+function pushPreference(): "on" | "off" | null {
+  try {
+    const value = window.localStorage.getItem(PUSH_PREF_KEY);
+    return value === "on" || value === "off" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function setPushPreference(value: "on" | "off") {
+  try {
+    window.localStorage.setItem(PUSH_PREF_KEY, value);
+  } catch {
+    // 隐私模式下 localStorage 不可用时忽略，订阅本身仍然有效。
+  }
+}
+
 async function registrationForPush(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator)) return null;
-  const existing = await navigator.serviceWorker.getRegistration();
-  if (existing) return existing;
-  return Promise.race([
-    navigator.serviceWorker.ready,
-    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
-  ]);
+  try {
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (existing?.active) return existing;
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+    ]);
+  } catch {
+    return null;
+  }
 }
 
 export async function getPushState(): Promise<{
@@ -47,10 +70,16 @@ export async function getPushState(): Promise<{
   if (!isPushSupported()) {
     return { supported: false, permission: "default", subscribed: false };
   }
-  const registration = await navigator.serviceWorker.getRegistration();
-  const subscription = registration
-    ? await registration.pushManager.getSubscription()
-    : null;
+  const registration = await registrationForPush();
+  let subscription: PushSubscription | null = null;
+  try {
+    subscription = registration
+      ? await registration.pushManager.getSubscription()
+      : null;
+  } catch {
+    subscription = null;
+  }
+  if (subscription && pushPreference() !== "off") setPushPreference("on");
   return {
     supported: true,
     permission: Notification.permission,
@@ -87,6 +116,7 @@ export async function enablePush(): Promise<void> {
   const existing = await registration.pushManager.getSubscription();
   if (existing) {
     await saveSubscription(existing);
+    setPushPreference("on");
     return;
   }
 
@@ -104,11 +134,51 @@ export async function enablePush(): Promise<void> {
     ),
   ]);
   await saveSubscription(subscription);
+  setPushPreference("on");
+}
+
+/**
+ * 启动时自愈：PWA 重启 / Service Worker 更新后，浏览器订阅对象可能还在，
+ * 但页面还没拿到 registration，或服务端订阅已被清理。
+ * 只要通知权限仍为 granted 且用户没有主动关闭，就重新上报一次订阅。
+ */
+let syncTask: Promise<boolean> | null = null;
+
+async function doSyncPushSubscription(): Promise<boolean> {
+  if (!isPushSupported() || Notification.permission !== "granted") return false;
+  if (pushPreference() === "off") return false;
+  try {
+    const registration = await registrationForPush();
+    if (!registration) return false;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      const { public_key } = await api.get<PushPublicKey>("/api/push/public-key");
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(public_key),
+      });
+    }
+    await saveSubscription(subscription);
+    setPushPreference("on");
+    return true;
+  } catch {
+    // 启动自愈失败不阻塞主界面；用户仍可在设置页手动开启。
+    return false;
+  }
+}
+
+export function syncPushSubscription(): Promise<boolean> {
+  if (syncTask) return syncTask;
+  syncTask = doSyncPushSubscription().finally(() => {
+    syncTask = null;
+  });
+  return syncTask;
 }
 
 export async function disablePush(): Promise<void> {
+  setPushPreference("off");
   if (!isPushSupported()) return;
-  const registration = await navigator.serviceWorker.getRegistration();
+  const registration = await registrationForPush();
   const subscription = registration
     ? await registration.pushManager.getSubscription()
     : null;

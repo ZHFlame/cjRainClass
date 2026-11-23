@@ -6,6 +6,34 @@ export interface Me {
   csrf_token: string;
 }
 
+export interface PlanRun {
+  id: number;
+  plan: string;
+  run_date: string;
+  status: string;
+  checked: number;
+  skipped: number;
+  failed: number;
+  message: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface PlanInfo {
+  key: "morning" | "afternoon";
+  label: string;
+  time: string;
+  description: string;
+  enabled: boolean;
+  joined_at: string | null;
+  last_run: PlanRun | null;
+}
+
+export interface PlansResponse {
+  timezone: string;
+  plans: PlanInfo[];
+}
+
 export interface AdminUser {
   id: number;
   name: string;

@@ -60,6 +60,7 @@ def notify_user(
     body: str,
     url: str = "/",
     related_account_id: int | None = None,
+    tag: str | None = None,
 ) -> Notification:
     notification = Notification(
         user_id=user_id,
@@ -80,7 +81,7 @@ def notify_user(
             "title": title,
             "body": body,
             "url": url,
-            "tag": f"{type}-{related_account_id or notification.id}",
+            "tag": tag or f"{type}-{related_account_id or notification.id}",
         },
     )
     return notification

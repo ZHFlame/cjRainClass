@@ -1,0 +1,493 @@
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.config import get_settings
+from app.core.crypto import CookieCipherError, get_cipher
+from app.db.base import utcnow
+from app.db.models import Account, CheckinRecord, PlanRun, User, UserPlan
+from app.db.session import SessionLocal
+from app.services.audit import record_audit
+from app.services.classroom import save_credentials
+from app.services.classroom_trace import get_trace
+from app.services.locks import account_lock
+from app.services.notifications import notify_user
+from app.services.yuketang.errors import (
+    CheckinError,
+    is_dynamic_qr_error,
+    is_session_expired,
+)
+from app.services.yuketang.lesson import Lesson
+from app.services.yuketang.session import open_account_session, persist_session_cookies
+
+log = logging.getLogger("rainclass.plans")
+
+PLAN_DEFS: dict[str, dict[str, Any]] = {
+    "morning": {
+        "label": "8 点巡课",
+        "hour": 8,
+        "minute": 0,
+        "description": "每天 08:00 检查进行中的课堂，自动签到尚未签到的课程。",
+    },
+    "afternoon": {
+        "label": "14 点巡课",
+        "hour": 14,
+        "minute": 0,
+        "description": "每天 14:00 检查进行中的课堂，自动签到尚未签到的课程。",
+    },
+}
+
+
+def plan_timezone():
+    settings = get_settings()
+    return timezone(timedelta(hours=settings.plan_utc_offset_hours))
+
+
+def _local_now(now: datetime | None = None) -> datetime:
+    tz = plan_timezone()
+    if now is None:
+        return datetime.now(tz)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=tz)
+    return now.astimezone(tz)
+
+
+def plan_target(plan_key: str, day: date):
+    definition = PLAN_DEFS[plan_key]
+    return datetime.combine(
+        day,
+        time(definition["hour"], definition["minute"]),
+        tzinfo=plan_timezone(),
+    )
+
+
+def _text(item: dict[str, Any], *keys: str) -> str:
+    for key in keys:
+        value = item.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+def _attend_error(attend: dict[str, Any]) -> str:
+    if not attend.get("found"):
+        return "学习记录中没有找到该课节"
+    if attend.get("attend") is None:
+        return "学习记录里没有 attend_status 字段"
+    return ""
+
+
+class AccountPlanResult:
+    def __init__(self) -> None:
+        self.checked = 0
+        self.skipped = 0
+        self.failed = 0
+        self.notes: list[str] = []
+
+
+def _process_account(user_id: int, account_id: int, *, plan_key: str) -> AccountPlanResult:
+    result = AccountPlanResult()
+    settings = get_settings()
+    cipher = get_cipher()
+
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        if account is None or account.user_id != user_id or account.status != "active":
+            result.failed = 1
+            result.notes.append("账号不可用或登录态已失效")
+            return result
+
+        with account_lock(account.id):
+            try:
+                auth = open_account_session(account, cipher, settings)
+            except CookieCipherError:
+                account.status = "expired"
+                db.commit()
+                result.failed = 1
+                result.notes.append(f"账号「{account.name}」Cookie 无法解密")
+                return result
+            except Exception as exc:  # noqa: BLE001
+                result.failed = 1
+                result.notes.append(f"账号「{account.name}」连接失败：{exc}")
+                return result
+
+            try:
+                auth.trace = get_trace(settings, account.id, f"__plan_{plan_key}__")
+                lesson = Lesson(auth, source=settings.checkin_source)
+                try:
+                    rooms = lesson.list_on_lessons()
+                except CheckinError as exc:
+                    if is_session_expired(exc.code, exc.status):
+                        account.status = "expired"
+                        db.commit()
+                    result.failed = 1
+                    result.notes.append(f"账号「{account.name}」读取课程失败：{exc}")
+                    return result
+                except Exception as exc:  # noqa: BLE001
+                    result.failed = 1
+                    result.notes.append(f"账号「{account.name}」读取课程失败：{exc}")
+                    return result
+
+                try:
+                    persist_session_cookies(db, account, auth, cipher, commit=False)
+                    db.commit()
+                except Exception as exc:  # noqa: BLE001
+                    db.rollback()
+                    log.warning("巡课 Cookie 回写失败 account_id=%s: %s", account.id, exc)
+
+                seen: set[str] = set()
+                for room in rooms:
+                    if not isinstance(room, dict):
+                        continue
+                    lesson_id = _text(
+                        room,
+                        "lessonId",
+                        "lesson_id",
+                        "coursewareId",
+                        "courseware_id",
+                    )
+                    if not lesson_id or lesson_id in seen:
+                        continue
+                    seen.add(lesson_id)
+                    classroom_id = _text(room, "classroomId", "classroom_id")
+                    course_name = _text(room, "courseName", "course_name", "title")
+                    classroom_name = _text(room, "classroomName", "classroom_name")
+
+                    record = db.scalar(
+                        select(CheckinRecord).where(
+                            CheckinRecord.account_id == account.id,
+                            CheckinRecord.lesson_id == lesson_id,
+                        )
+                    )
+                    if record is not None and record.request_ok:
+                        result.skipped += 1
+                        continue
+                    if record is None:
+                        record = CheckinRecord(
+                            user_id=user_id,
+                            account_id=account.id,
+                            lesson_id=lesson_id,
+                        )
+                        db.add(record)
+                    record.classroom_id = classroom_id[:64]
+                    record.course_name = course_name[:255]
+                    record.classroom_name = classroom_name[:255]
+                    record.source = settings.checkin_source
+                    # 先提交记录，避免网络请求期间长时间持有 SQLite 写事务。
+                    db.commit()
+
+                    try:
+                        lesson.checkin_lesson(lesson_id)
+                    except CheckinError as exc:
+                        record.request_ok = False
+                        record.attend_status = None
+                        record.error_code = exc.code
+                        record.error_message = str(exc)
+                        db.commit()
+                        result.failed += 1
+                        if is_dynamic_qr_error(exc.code, exc.server_msg):
+                            result.notes.append(
+                                f"「{course_name or lesson_id}」需要动态二维码，请手动签到"
+                            )
+                        elif is_session_expired(exc.code, exc.status):
+                            account.status = "expired"
+                            db.commit()
+                            result.notes.append(f"账号「{account.name}」登录态已失效")
+                            break
+                        else:
+                            result.notes.append(f"「{course_name or lesson_id}」签到失败：{exc}")
+                        continue
+                    except Exception as exc:  # noqa: BLE001
+                        record.request_ok = False
+                        record.attend_status = None
+                        record.error_message = f"签到异常：{exc}"
+                        db.commit()
+                        result.failed += 1
+                        result.notes.append(f"「{course_name or lesson_id}」签到异常：{exc}")
+                        continue
+
+                    record.request_ok = True
+                    record.source = lesson.source
+                    record.error_code = None
+                    record.error_message = ""
+                    bearer = getattr(lesson, "last_bearer_token", "")
+                    lesson_token = getattr(lesson, "last_lesson_token", "")
+                    if bearer and lesson_token:
+                        save_credentials(record, cipher, bearer, lesson_token)
+
+                    try:
+                        attend = lesson.wait_attend_state(
+                            classroom_id,
+                            lesson_id,
+                            attempts=2,
+                            interval=0.8,
+                        )
+                        record.attend_status = attend.get("attend")
+                        record.error_message = _attend_error(attend)
+                    except Exception as exc:  # noqa: BLE001
+                        # 签到请求已经成功，回读失败不影响本次自动签到结果。
+                        record.error_message = f"考勤回读失败：{exc}"
+                    db.commit()
+                    result.checked += 1
+
+                try:
+                    persist_session_cookies(db, account, auth, cipher)
+                except Exception as exc:  # noqa: BLE001
+                    db.rollback()
+                    log.warning("巡课 Cookie 回写失败 account_id=%s: %s", account.id, exc)
+            finally:
+                auth.close()
+
+    return result
+
+
+def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]:
+    """返回 status, checked, skipped, failed, message。"""
+    with SessionLocal() as db:
+        account_ids = list(
+            db.scalars(
+                select(Account.id)
+                .where(Account.user_id == user_id, Account.status == "active")
+                .order_by(Account.id)
+            )
+        )
+    if not account_ids:
+        return "empty", 0, 0, 0, "没有可用的雨课堂账号"
+
+    checked = 0
+    skipped = 0
+    failed = 0
+    notes: list[str] = []
+    for account_id in account_ids:
+        try:
+            result = _process_account(user_id, account_id, plan_key=plan_key)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("巡课处理账号失败 account_id=%s", account_id)
+            failed += 1
+            notes.append(f"账号 #{account_id} 处理失败：{exc}")
+            continue
+        checked += result.checked
+        skipped += result.skipped
+        failed += result.failed
+        notes.extend(result.notes)
+
+    if checked == 0 and skipped == 0 and failed == 0:
+        return "empty", 0, 0, 0, "当前没有进行中的课堂"
+    if failed > 0:
+        status = "partial" if checked > 0 or skipped > 0 else "failed"
+    elif checked > 0 or skipped > 0:
+        status = "success"
+    else:
+        status = "empty"
+
+    if checked == 0 and failed == 0 and skipped > 0:
+        summary = f"进行中的 {skipped} 个课堂均已签到"
+    else:
+        summary = f"成功签到 {checked} 个，跳过 {skipped} 个，失败 {failed} 个"
+    if notes:
+        summary += "；" + "；".join(notes[:4])
+        if len(notes) > 4:
+            summary += f"；另有 {len(notes) - 4} 条"
+    return status, checked, skipped, failed, summary[:1200]
+
+
+def _claim_run(user_id: int, plan_key: str, run_date: date) -> int | None:
+    with SessionLocal() as db:
+        existing = db.scalar(
+            select(PlanRun.id).where(
+                PlanRun.user_id == user_id,
+                PlanRun.plan == plan_key,
+                PlanRun.run_date == run_date,
+            )
+        )
+        if existing is not None:
+            return None
+        run = PlanRun(
+            user_id=user_id,
+            plan=plan_key,
+            run_date=run_date,
+            status="running",
+            started_at=utcnow(),
+        )
+        db.add(run)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return None
+        return run.id
+
+
+def _finish_run(
+    run_id: int,
+    status: str,
+    checked: int,
+    skipped: int,
+    failed: int,
+    message: str,
+) -> None:
+    with SessionLocal() as db:
+        run = db.get(PlanRun, run_id)
+        if run is None:
+            return
+        run.status = status
+        run.checked = checked
+        run.skipped = skipped
+        run.failed = failed
+        run.message = message
+        run.finished_at = utcnow()
+        db.commit()
+
+
+def _notify_plan(
+    user_id: int,
+    plan_key: str,
+    status: str,
+    checked: int,
+    skipped: int,
+    failed: int,
+    message: str,
+) -> None:
+    if checked == 0 and failed == 0:
+        return
+    definition = PLAN_DEFS[plan_key]
+    title = f"{definition['label']}自动签到"
+    if checked > 0:
+        body = f"已自动签到 {checked} 个课堂"
+        if skipped:
+            body += f"，{skipped} 个已签过"
+        if failed:
+            body += f"，{failed} 个失败"
+        body += "。"
+    else:
+        body = f"自动签到失败 {failed} 个课堂。"
+    if failed and "动态二维码" in message:
+        body += "有课堂需要动态二维码，请手动进入课堂签到。"
+    try:
+        with SessionLocal() as db:
+            notify_user(
+                db,
+                user_id,
+                type="plan_checkin",
+                title=title,
+                body=body,
+                url="/plans",
+            )
+    except Exception:  # noqa: BLE001
+        log.exception("发送巡课通知失败 user_id=%s plan=%s", user_id, plan_key)
+
+
+def run_due_plans(now: datetime | None = None) -> list[dict[str, Any]]:
+    settings = get_settings()
+    if not settings.plan_enabled:
+        return []
+    local_now = _local_now(now)
+    today = local_now.date()
+    executed: list[dict[str, Any]] = []
+    grace = timedelta(minutes=max(1, settings.plan_grace_minutes))
+
+    for plan_key in PLAN_DEFS:
+        target = plan_target(plan_key, today)
+        if local_now < target or local_now - target > grace:
+            continue
+        with SessionLocal() as db:
+            rows = list(
+                db.execute(
+                    select(UserPlan)
+                    .join(User, User.id == UserPlan.user_id)
+                    .where(
+                        UserPlan.plan == plan_key,
+                        UserPlan.enabled.is_(True),
+                        User.is_active.is_(True),
+                    )
+                ).scalars()
+            )
+        for plan in rows:
+            if plan.joined_at is not None and plan.joined_at > target.astimezone(UTC):
+                continue
+            run_id = _claim_run(plan.user_id, plan_key, today)
+            if run_id is None:
+                continue
+            try:
+                status, checked, skipped, failed, message = _execute_plan(plan.user_id, plan_key)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("巡课执行失败 user_id=%s plan=%s", plan.user_id, plan_key)
+                status, checked, skipped, failed = "failed", 0, 0, 1
+                message = f"执行异常：{exc}"[:1200]
+            _finish_run(run_id, status, checked, skipped, failed, message)
+            record_audit(
+                user_id=plan.user_id,
+                action="plan.run",
+                message=f"{PLAN_DEFS[plan_key]['label']}：{message}",
+                status=(
+                    "success"
+                    if status == "success"
+                    else "warning"
+                    if status == "partial" or status == "empty"
+                    else "danger"
+                ),
+            )
+            _notify_plan(plan.user_id, plan_key, status, checked, skipped, failed, message)
+            executed.append(
+                {
+                    "user_id": plan.user_id,
+                    "plan": plan_key,
+                    "status": status,
+                    "checked": checked,
+                    "skipped": skipped,
+                    "failed": failed,
+                    "message": message,
+                }
+            )
+            log.info(
+                "巡课完成 user_id=%s plan=%s status=%s checked=%s skipped=%s failed=%s",
+                plan.user_id,
+                plan_key,
+                status,
+                checked,
+                skipped,
+                failed,
+            )
+    return executed
+
+
+class PlanScheduler:
+    """单进程后台线程，每 30 秒检查一次 8 点/14 点巡课计划。"""
+
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        settings = get_settings()
+        if not settings.plan_enabled:
+            log.info("巡课计划已关闭")
+            return
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._run, name="plan-scheduler", daemon=True)
+        self._thread.start()
+        log.info(
+            "巡课计划已启动: 每 %ss 检查一次，时区 UTC+%s",
+            settings.plan_check_interval_seconds,
+            settings.plan_utc_offset_hours,
+        )
+
+    def _run(self) -> None:
+        settings = get_settings()
+        while not self._stop.is_set():
+            try:
+                run_due_plans()
+            except Exception:  # noqa: BLE001
+                log.exception("巡课计划检查失败")
+            if self._stop.wait(max(5, settings.plan_check_interval_seconds)):
+                return
+
+    def stop(self) -> None:
+        self._stop.set()

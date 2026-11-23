@@ -675,6 +675,7 @@ class ClassroomRoom:
                     body=body,
                     url=self._notification_url(),
                     related_account_id=self.credentials.account_id,
+                    tag=f"classroom-problem-{self.credentials.account_id}-{problem_id}",
                 )
         except Exception:  # noqa: BLE001
             log.exception(

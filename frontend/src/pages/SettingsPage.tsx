@@ -11,6 +11,7 @@ import {
   getPushState,
   isPushSupported,
   sendTestPush,
+  syncPushSubscription,
 } from "../lib/push";
 
 interface SettingsPageProps {
@@ -30,9 +31,11 @@ export function SettingsPage({ me }: SettingsPageProps) {
   useEffect(() => {
     let cancelled = false;
     if (!isPushSupported()) return;
-    getPushState().then((state) => {
-      if (!cancelled) setPushState(state);
-    });
+    void syncPushSubscription()
+      .then(() => getPushState())
+      .then((state) => {
+        if (!cancelled) setPushState(state);
+      });
     return () => {
       cancelled = true;
     };
@@ -242,7 +245,7 @@ export function SettingsPage({ me }: SettingsPageProps) {
           ) : (
             <div className="push-row">
               <p className="muted small">
-                开启后，账号 Cookie 每日巡检发现失效时会推送提醒。需要 HTTPS；iPhone 需要先把应用安装到主屏幕。
+                开启后，账号 Cookie 失效和课堂新题发布会推送提醒；进入课堂后请保持页面在线。PWA 重启后会自动恢复订阅。需要 HTTPS；iPhone 需要先把应用安装到主屏幕。
               </p>
               <div className="push-actions">
                 {pushState.subscribed ? (
@@ -318,7 +321,7 @@ export function SettingsPage({ me }: SettingsPageProps) {
             <li>雨课堂 Cookie 使用 Fernet 加密后存入 SQLite，接口不会返回 Cookie。</li>
             <li>管理员密码使用 Argon2id 哈希，登录失败有单进程限流。</li>
             <li>所有修改操作都需要会话内的 CSRF Token；默认只监听 127.0.0.1。</li>
-            <li>本应用只做手动逐个签到，不提供定时自动签到或批量签到。</li>
+            <li>巡课计划需要用户主动加入，只处理本人绑定的账号；动态二维码和位置签到仍需手动处理。</li>
             <li>请自行确认使用方式符合学校规定与雨课堂用户协议；账号风险由使用者承担。</li>
           </ul>
         </section>

@@ -1,4 +1,4 @@
-const CACHE = "ykt-shell-v5";
+const CACHE = "ykt-shell-v6";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -96,6 +96,19 @@ self.addEventListener("notificationclick", (event) => {
           }
         }
         return self.clients.openWindow(targetUrl);
+      }),
+  );
+});
+
+// 浏览器轮换推送订阅时，通知当前打开的页面重新上报订阅。
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        clientList.forEach((client) => {
+          client.postMessage({ type: "push-subscription-change" });
+        });
       }),
   );
 });

@@ -251,7 +251,9 @@ export function DashboardPage() {
           <p className="eyebrow">Dashboard</p>
           <h1>进行中的课堂</h1>
           <p className="muted">
-            选择一个账号，查看当前正在上课的课堂，逐个手动签到。想更方便？
+            选择一个账号，查看当前正在上课的课堂，逐个手动签到；也可以加入
+            <Link className="inline-link" to="/plans">巡课计划</Link>
+            让系统在 8 点 / 14 点自动处理。想更方便？
             <Link className="inline-link" to="/settings#install">安装为 App</Link>
           </p>
         </div>

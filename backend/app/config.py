@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     inspect_initial_delay_seconds: int = 60
     inspect_interval_hours: float = 24.0
     inspect_limit: int = 100
+    plan_enabled: bool = True
+    plan_check_interval_seconds: int = 30
+    plan_grace_minutes: int = 90
+    plan_utc_offset_hours: int = 8
     push_enabled: bool = True
     push_subject: str = "mailto:admin@example.com"
     frontend_dist: Path = ROOT_DIR / "frontend" / "dist"
