@@ -227,7 +227,7 @@ async def _room_for_user(
     request: Request, user: User, account_id: int, lesson_id: str
 ) -> ClassroomRoom:
     """图片等高频请求优先复用内存房间，避免每张图都解密一次凭证。"""
-    room = _manager(request).get(account_id, lesson_id)
+    room = await _manager(request).get(account_id, lesson_id)
     if room is not None and room.credentials.user_id == user.id:
         room.touch()
         return room

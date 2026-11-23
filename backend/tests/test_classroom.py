@@ -472,3 +472,65 @@ def test_snapshot_includes_checkin_state(client) -> None:
     assert snapshot["checkin"]["request_ok"] is True
     assert snapshot["checkin"]["attend_status"] is True
     assert snapshot["checkin"]["source"] == 46
+
+
+def test_room_for_user_reuses_live_room() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.api.classrooms import _room_for_user
+
+    room = SimpleNamespace(
+        credentials=SimpleNamespace(user_id=7),
+        touch=lambda: None,
+    )
+
+    class Manager:
+        async def get(self, account_id: int, lesson_id: str):
+            assert (account_id, lesson_id) == (3, "l1")
+            return room
+
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(classroom_manager=Manager()))
+    )
+    user = SimpleNamespace(id=7)
+    assert asyncio.run(_room_for_user(request, user, 3, "l1")) is room
+
+
+def test_active_problem_carries_source_slide_index() -> None:
+    manager = SimpleNamespace(
+        settings=SimpleNamespace(upstream_base_url=BASE, upstream_ws_url="")
+    )
+    credentials = RoomCredentials(
+        account_id=1,
+        user_id=1,
+        lesson_id="l1",
+        classroom_id="c1",
+        course_name="测试",
+        classroom_name="测试班",
+        ykt_uid="1001",
+        bearer_token="bearer",
+        lesson_token="lesson",
+    )
+    room = ClassroomRoom(manager, credentials)
+    room._slides = [
+        {
+            "index": 9,
+            "image": "https://qn-scd1.yuketang.cn/9.png",
+            "thumbnail": "https://qn-scd1.yuketang.cn/9.png",
+            "problem": {
+                "problemId": "q9",
+                "problemType": 1,
+                "body": "题干",
+                "score": 5,
+                "options": [{"key": "A", "value": "甲"}],
+                "blanks": [],
+                "dt": None,
+            },
+        }
+    ]
+    room._slide_index = 9
+    room._unlock_problem("q9", limit=30, dt=1_700_000_000_000)
+    active = room.snapshot()["active_problem"]
+    assert active is not None
+    assert active["slide_index"] == 9

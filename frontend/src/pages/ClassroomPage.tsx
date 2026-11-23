@@ -189,7 +189,7 @@ export function ClassroomPage() {
   const [imageRetry, setImageRetry] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [refreshingPpt, setRefreshingPpt] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"slides" | "answer">("slides");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const [drafts, setDrafts] = useState<Record<string, ProblemDraft>>(() =>
@@ -332,7 +332,7 @@ export function ClassroomPage() {
     setEditingSubmitted(false);
     setLocalSubmitted({});
     setNewProblemId(null);
-    setSheetOpen(false);
+    setViewMode("slides");
     setPreviewImage(null);
     setPendingSubmission(null);
     setConnectionMode("joining");
@@ -394,15 +394,6 @@ export function ClassroomPage() {
     snapshot?.version,
     snapshot?.active_problem?.problemId,
   ]);
-
-  useEffect(() => {
-    if (!sheetOpen || window.innerWidth > 900) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [sheetOpen]);
 
   const fetchState = useCallback(async () => {
     try {
@@ -538,16 +529,12 @@ export function ClassroomPage() {
       ) {
         return;
       }
-      if (event.key === "Escape" && sheetOpen) {
-        setSheetOpen(false);
-        return;
-      }
       if (event.key === "ArrowLeft") moveSlide(-1);
       if (event.key === "ArrowRight") moveSlide(1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [currentSlide?.index, dynamicPrompt, latePrompt, previewImage, resubmitPrompt, sheetOpen, slides.length]);
+  }, [currentSlide?.index, dynamicPrompt, latePrompt, previewImage, resubmitPrompt, slides.length]);
 
   const problemMap = useMemo(() => {
     const map = new Map<string, ClassroomProblem>();
@@ -593,6 +580,9 @@ export function ClassroomPage() {
     ? problemMap.get(lastActiveProblemId) ?? null
     : null;
   const active = focusedProblem ?? snapshot?.active_problem ?? lastActiveProblem;
+  const answerSlide = active?.slide_index
+    ? slides.find((slide) => slide.index === active.slide_index) ?? null
+    : null;
   const activeSubmitted = active
     ? localSubmitted[active.problemId] ?? active.submitted ?? null
     : null;
@@ -827,7 +817,7 @@ export function ClassroomPage() {
     setEditingSubmitted(
       Boolean(draftsRef.current[problem.problemId]) || !submitted,
     );
-    setSheetOpen(true);
+    setViewMode("answer");
   }
 
   function readyAnswer(): string | string[] | null {
@@ -1197,7 +1187,34 @@ export function ClassroomPage() {
           </div>
         </div>
       ) : (
-        <div className="classroom-grid">
+        <>
+          <nav className="classroom-tabs" aria-label="课堂模块">
+            <button
+              type="button"
+              className={`classroom-tab${viewMode === "slides" ? " active" : ""}`}
+              onClick={() => setViewMode("slides")}
+              aria-current={viewMode === "slides" ? "page" : undefined}
+            >
+              课件
+              <span className="classroom-tab-count">{slides.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`classroom-tab${viewMode === "answer" ? " active" : ""}`}
+              onClick={() => setViewMode("answer")}
+              aria-current={viewMode === "answer" ? "page" : undefined}
+            >
+              答题
+              <span className="classroom-tab-count">{publishedProblems.length}</span>
+              {newProblemId ? <span className="classroom-tab-dot" aria-label="有新题" /> : null}
+              {active && remainingMs !== null ? (
+                <span className={`classroom-tab-timer${isLate ? " late" : ""}`}>
+                  {isLate ? "可补交" : formatCountdown(remainingMs)}
+                </span>
+              ) : null}
+            </button>
+          </nav>
+          <div className={`classroom-grid${viewMode === "answer" ? " answer-mode" : ""}`}>
           <section className="card ppt-card">
             <div className="ppt-card-head">
               <div>
@@ -1369,10 +1386,10 @@ export function ClassroomPage() {
             <SlideThumbs slides={slides} currentIndex={currentIndex} onSelect={goToSlide} />
           </section>
 
-          <aside className={`card problem-card${sheetOpen ? " mobile-open" : ""}`}>
+          <aside className="card problem-card answer-module">
             <div className="problem-card-head">
               <div>
-                <h2>课堂题目</h2>
+                <h2>答题</h2>
                 <p className="muted small">
                   {active
                     ? `${typeLabel(active.problemType)}${
@@ -1391,10 +1408,16 @@ export function ClassroomPage() {
                   </button>
                 ) : null}
                 <button
-                  className="btn btn-ghost btn-small problem-sheet-close"
-                  onClick={() => setSheetOpen(false)}
+                  className="btn btn-ghost btn-small"
+                  onClick={() => {
+                    setViewMode("slides");
+                    if (answerSlide) {
+                      setFollowing(false);
+                      setViewIndex(answerSlide.index);
+                    }
+                  }}
                 >
-                  收起
+                  查看课件
                 </button>
                 {active && remainingMs !== null ? (
                   <span className={`countdown${isLate ? " late" : ""}`}>
@@ -1502,11 +1525,33 @@ export function ClassroomPage() {
                 ) : null}
 
                 <RichText
-                  html={active.body || "（题干为空，可能是一道图片题）"}
+                  html={active.body || (answerSlide ? "本题题干在课件中，请结合下方课件页作答。" : "（题干为空，可能是一道图片题）")}
                   className="problem-body"
                   imageProxy={proxyImage}
                   onImageClick={setPreviewImage}
                 />
+
+                {answerSlide ? (
+                  <figure className={`answer-slide${active.body ? " compact" : ""}`}>
+                    <div className="answer-slide-image">
+                      <img src={answerSlide.image_url} alt={`第 ${answerSlide.index} 页课件`} loading="lazy" />
+                    </div>
+                    <figcaption>
+                      <span>题目所在课件 · 第 {answerSlide.index} 页</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        onClick={() => {
+                          setViewMode("slides");
+                          setFollowing(false);
+                          setViewIndex(answerSlide.index);
+                        }}
+                      >
+                        去课件看这一页
+                      </button>
+                    </figcaption>
+                  </figure>
+                ) : null}
 
                 {active.images && active.images.length > 0 ? (
                   <div className="problem-images">
@@ -1641,18 +1686,19 @@ export function ClassroomPage() {
               </div>
             )}
           </aside>
-        </div>
+          </div>
+        </>
       )}
 
-      {snapshot && allProblems.length > 0 && sheetOpen === false ? (
+      {snapshot && allProblems.length > 0 && viewMode === "slides" ? (
         <div className="mobile-question-bar">
-          <button className="mobile-question-main" onClick={() => setSheetOpen(true)}>
+          <button className="mobile-question-main" onClick={() => setViewMode("answer")}>
             <span className="mobile-question-label">
               {active ? typeLabel(active.problemType) : "课堂题目"}
             </span>
             <span className="mobile-question-title">
               {active
-                ? active.body.replace(/<[^>]+>/g, " ").slice(0, 34) || "图片题"
+                ? active.body.replace(/<[^>]+>/g, " ").slice(0, 34) || "题目在课件第 " + (active.slide_index ?? "?") + " 页"
                 : `${allProblems.length} 道题`}
             </span>
           </button>
@@ -1662,16 +1708,13 @@ export function ClassroomPage() {
               {isLate ? "已超时" : formatCountdown(remainingMs)}
             </span>
           ) : null}
-          <button className="btn btn-primary btn-small" onClick={() => setSheetOpen(true)}>
+          <button className="btn btn-primary btn-small" onClick={() => setViewMode("answer")}>
             {active?.published === false ? "预览" : activeSubmitted ? "查看" : "答题"}
           </button>
         </div>
       ) : null}
-      {sheetOpen ? (
-        <div className="sheet-backdrop" onClick={() => setSheetOpen(false)} aria-hidden="true" />
-      ) : null}
 
-      {snapshot && snapshot.timeline.length > 0 ? (
+      {snapshot && viewMode === "slides" && snapshot.timeline.length > 0 ? (
         <section className="card classroom-timeline">
           <div className="card-head">
             <h2>课堂动态</h2>

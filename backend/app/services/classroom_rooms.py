@@ -441,13 +441,22 @@ class ClassroomRoom:
             index = 1
         index = min(index, len(self._slides))
         self._slide_index = index
-        slide = self._slides[index - 1]
-        problem = slide.get("problem")
+        slide = self._slide_by_index(index)
+        problem = slide.get("problem") if slide else None
         if problem and str(problem.get("problemId")) in self._unlocked:
             meta = self._unlocked[str(problem.get("problemId"))]
             self._active_problem = self._build_active_problem(meta)
         else:
             self._active_problem = None
+
+    def _slide_by_index(self, index: int) -> dict[str, Any] | None:
+        for slide in self._slides:
+            try:
+                if int(slide.get("index")) == int(index):
+                    return slide
+            except (TypeError, ValueError):
+                continue
+        return None
 
     async def _load_presentation(self, presentation_id: str, *, force: bool = False) -> None:
         if presentation_id == self._presentation_id and self._slides and not force:
@@ -487,6 +496,14 @@ class ClassroomRoom:
                 return problem
         return None
 
+    def _problem_slide_index(self, problem_id: str) -> int | None:
+        for slide in self._slides:
+            problem = slide.get("problem")
+            if problem and str(problem.get("problemId")) == str(problem_id):
+                index = slide.get("index")
+                return int(index) if index is not None else None
+        return None
+
     def _unlock_problem(
         self,
         problem_id: str,
@@ -510,7 +527,8 @@ class ClassroomRoom:
             meta["deadline_ms"] = start + limit_seconds * 1000
         self._unlocked[problem_id] = meta
         if self._slide_index and self._slides:
-            current = self._slides[self._slide_index - 1].get("problem")
+            current_slide = self._slide_by_index(self._slide_index)
+            current = current_slide.get("problem") if current_slide else None
             if current and str(current.get("problemId")) == problem_id:
                 self._active_problem = self._build_active_problem(meta)
 
@@ -528,6 +546,7 @@ class ClassroomRoom:
             "remaining_ms": max(0, int(deadline) - now) if deadline else None,
             "late": bool(deadline and now > int(deadline)),
             "extended_seconds": meta.get("extended_seconds") or 0,
+            "slide_index": self._problem_slide_index(str(problem["problemId"])),
             "submitted": self._submitted.get(str(problem["problemId"])),
         }
 
