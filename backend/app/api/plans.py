@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
+from app.config import get_settings
 from app.db.base import utcnow
 from app.db.models import PlanRun, User, UserPlan
 from app.db.session import get_db
@@ -63,8 +64,10 @@ def list_plans(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PlansOut:
+    offset = get_settings().plan_utc_offset_hours
+    sign = "+" if offset >= 0 else "-"
     return PlansOut(
-        timezone="UTC+8",
+        timezone=f"UTC{sign}{abs(offset)}",
         plans=[_plan_out(db, user.id, key) for key in PLAN_DEFS],
     )
 

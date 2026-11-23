@@ -16,6 +16,7 @@ const RUN_STATUS: Record<string, { label: string; tone: string }> = {
 export function PlansPage() {
   const toast = useToast();
   const [plans, setPlans] = useState<PlanInfo[]>([]);
+  const [timezone, setTimezone] = useState("UTC+8");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -25,6 +26,7 @@ export function PlansPage() {
     try {
       const data = await api.get<PlansResponse>("/api/plans");
       setPlans(data.plans);
+      setTimezone(data.timezone);
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载计划失败");
@@ -76,7 +78,7 @@ export function PlansPage() {
       <div className="alert alert-info plan-intro">
         <CalendarIcon size={18} />
         <span>
-          计划按北京时间（UTC+8）执行。只检查你已绑定的雨课堂账号，不会操作其他用户。动态二维码、位置签到等特殊课堂无法自动完成，会通过通知提醒你手动处理。
+          计划按北京时间（{timezone}）执行。只检查你已绑定的雨课堂账号，不会操作其他用户。动态二维码、位置签到等特殊课堂无法自动完成，会通过通知提醒你手动处理。
         </span>
       </div>
 
