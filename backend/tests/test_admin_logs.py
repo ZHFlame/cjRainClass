@@ -146,8 +146,6 @@ def test_admin_logs_include_auth_actions_and_reject_non_admin(client: TestClient
     assert response.status_code == 200
     actions = {item["action"] for item in response.json()}
     assert {"auth.login", "auth.logout", "auth.login_failed"}.issubset(actions)
-    failed = next(
-        item for item in response.json() if item["action"] == "auth.login_failed"
-    )
+    failed = next(item for item in response.json() if item["action"] == "auth.login_failed")
     assert failed["status"] == "danger"
     assert failed["user_id"] == user["id"]
