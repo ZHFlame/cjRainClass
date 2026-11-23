@@ -20,6 +20,22 @@ export interface SetupStatus {
   initialized: boolean;
 }
 
+export interface AdminLog {
+  id: string;
+  kind: "audit" | "checkin" | "answer";
+  action: string;
+  label: string;
+  status: "success" | "warning" | "danger" | "info" | string;
+  user_id: number | null;
+  user_name: string;
+  student_number: string;
+  account_id: number | null;
+  account_name: string | null;
+  message: string;
+  detail: string;
+  created_at: string;
+}
+
 export interface Account {
   id: number;
   ykt_uid: string;

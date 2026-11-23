@@ -168,7 +168,7 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
       <div className="alert alert-info">
         <ShieldIcon size={17} />
         <span>
-          管理员看不到其他用户的雨课堂 Cookie 和签到记录；每个用户只能管理自己的账号。停用用户后其无法登录，但数据会保留。
+          管理员可在“日志”页查看所有用户的签到、答题和关键操作记录，但始终看不到密码、Cookie 和密钥。停用用户后其无法登录，但数据会保留。
         </span>
       </div>
 

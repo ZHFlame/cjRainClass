@@ -14,6 +14,7 @@ from app.db.models import Account, User
 from app.db.session import get_db
 from app.schemas.auth import AccountOut, QrSessionOut, QrStatusOut
 from app.services.accounts import AccountService
+from app.services.audit import record_audit
 from app.services.avatars import AvatarError, fetch_avatar
 from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
@@ -127,8 +128,18 @@ def delete_account(
     db: Session = Depends(get_db),
 ) -> Response:
     account = _owned(db, user, account_id)
+    account_name = account.name
     with account_lock(account.id):
         _service(db).delete(account)
+    record_audit(
+        user_id=user.id,
+        action="account.delete",
+        message=f"删除雨课堂账号「{account_name}」",
+        status="warning",
+        account_id=account_id,
+        account_name=account_name,
+        db=db,
+    )
     log.info("删除账号 account_id=%s", account_id)
     return Response(status_code=204)
 
@@ -178,6 +189,15 @@ def verify_account(
         )
 
     service.update_profile(account, info)
+    record_audit(
+        user_id=user.id,
+        action="account.verify",
+        message=f"校验雨课堂账号「{account.name}」会话成功",
+        status="success",
+        account_id=account.id,
+        account_name=account.name,
+        db=db,
+    )
     log.info("账号会话校验成功 account_id=%s", account.id)
     return AccountOut.model_validate(account)
 

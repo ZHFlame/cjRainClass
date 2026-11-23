@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Me } from "../types";
 import { api } from "../api";
 import {
+  BookIcon,
   ClockIcon,
   GridIcon,
   LogoutIcon,
@@ -22,7 +23,10 @@ const BASE_NAV = [
   { to: "/settings", label: "设置", icon: SettingsIcon, end: false },
 ];
 
-const ADMIN_NAV = { to: "/users", label: "用户", icon: ShieldIcon, end: false };
+const ADMIN_NAV = [
+  { to: "/users", label: "用户", icon: ShieldIcon, end: false },
+  { to: "/logs", label: "日志", icon: BookIcon, end: false },
+];
 
 interface LayoutProps {
   me: Me;
@@ -34,7 +38,7 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
   const navigate = useNavigate();
   const online = useOnlineStatus();
   const nav = me.role === "admin"
-    ? [...BASE_NAV.slice(0, 3), ADMIN_NAV, BASE_NAV[3]]
+    ? [...BASE_NAV.slice(0, 3), ...ADMIN_NAV, BASE_NAV[3]]
     : BASE_NAV;
 
   async function handleLogout() {

@@ -24,6 +24,7 @@ from app.schemas.auth import (
     SetupRequest,
     SetupStatus,
 )
+from app.services.audit import record_audit
 
 router = APIRouter(tags=["auth"])
 log = logging.getLogger("rainclass.auth")
@@ -73,6 +74,13 @@ def setup(
     db.add(user)
     db.commit()
     db.refresh(user)
+    record_audit(
+        user_id=user.id,
+        action="admin.setup",
+        message="初始化管理员账号",
+        status="success",
+        db=db,
+    )
     log.info("管理员初始化完成 student_number=%s", user.student_number)
     return _start_session(request, user)
 
@@ -94,15 +102,35 @@ def login(
     )
     if user is None or not verify_password(user.password_hash, payload.password):
         limiter.record_failure(key)
+        if user is not None:
+            record_audit(
+                user_id=user.id,
+                action="auth.login_failed",
+                message=f"登录失败：密码错误（IP {key}）",
+                status="danger",
+            )
         raise HTTPException(status_code=401, detail="学号或密码错误")
     if not user.is_active:
         limiter.record_failure(key)
+        record_audit(
+            user_id=user.id,
+            action="auth.login_failed",
+            message=f"登录失败：账号已停用（IP {key}）",
+            status="danger",
+        )
         raise HTTPException(status_code=403, detail="账号已被停用，请联系管理员")
 
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
     user.last_login_at = utcnow()
     db.commit()
+    record_audit(
+        user_id=user.id,
+        action="auth.login",
+        message=f"登录成功（IP {key}）",
+        status="success",
+        db=db,
+    )
 
     limiter.reset(key)
     log.info("用户登录成功 student_number=%s role=%s", user.student_number, user.role)
@@ -110,8 +138,19 @@ def login(
 
 
 @router.post("/api/auth/logout")
-def logout(request: Request, user: User = Depends(require_csrf)) -> dict[str, str]:
+def logout(
+    request: Request,
+    user: User = Depends(require_csrf),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
     request.session.clear()
+    record_audit(
+        user_id=user.id,
+        action="auth.logout",
+        message="退出登录",
+        status="info",
+        db=db,
+    )
     return {"status": "ok"}
 
 
@@ -142,5 +181,12 @@ def change_password(
         raise HTTPException(status_code=400, detail="原密码不正确")
     user.password_hash = hash_password(payload.new_password)
     db.commit()
+    record_audit(
+        user_id=user.id,
+        action="auth.password_change",
+        message="修改登录密码",
+        status="success",
+        db=db,
+    )
     log.info("用户修改密码 student_number=%s", user.student_number)
     return {"status": "ok"}

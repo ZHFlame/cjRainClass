@@ -11,6 +11,7 @@ import { ClassroomPage } from "./pages/ClassroomPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { LogsPage } from "./pages/LogsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -114,12 +115,15 @@ function App() {
               <Route path="/" element={<DashboardPage />} />
               <Route path="/classroom/:accountId/:lessonId" element={<ClassroomPage />} />
               <Route path="/accounts" element={<AccountsPage />} />
-              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/history" element={<HistoryPage me={boot.me} />} />
               {boot.me.role === "admin" ? (
-                <Route
-                  path="/users"
-                  element={<UsersPage me={boot.me} onRefreshMe={refreshMe} />}
-                />
+                <>
+                  <Route
+                    path="/users"
+                    element={<UsersPage me={boot.me} onRefreshMe={refreshMe} />}
+                  />
+                  <Route path="/logs" element={<LogsPage />} />
+                </>
               ) : null}
               <Route path="/settings" element={<SettingsPage me={boot.me} />} />
               <Route path="*" element={<Navigate to="/" replace />} />

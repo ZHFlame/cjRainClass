@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
-import type { Account, Checkin } from "../types";
+import type { Account, Checkin, Me } from "../types";
 import { formatDateTime, shortId } from "../lib/format";
 import { ClockIcon } from "../components/Icons";
 import { useToast } from "../components/Toast";
@@ -12,7 +13,11 @@ function statusOf(record: Checkin) {
   return <span className="badge badge-info">已提交</span>;
 }
 
-export function HistoryPage() {
+interface HistoryPageProps {
+  me: Me;
+}
+
+export function HistoryPage({ me }: HistoryPageProps) {
   const toast = useToast();
   const [records, setRecords] = useState<Checkin[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -81,22 +86,32 @@ export function HistoryPage() {
         <div>
           <p className="eyebrow">History</p>
           <h1>签到记录</h1>
-          <p className="muted">最近 100 条记录，包含签到请求结果与考勤回读状态。</p>
+          <p className="muted">
+            最近 100 条记录，包含签到请求结果与考勤回读状态。
+            {me.role === "admin" ? " 所有用户的操作记录可在“日志”页查看。" : ""}
+          </p>
         </div>
-        <select
-          className="input select"
-          value={accountFilter}
-          onChange={(event) =>
-            setAccountFilter(event.target.value === "all" ? "all" : Number(event.target.value))
-          }
-        >
-          <option value="all">全部账号</option>
-          {accounts.map((account) => (
-            <option key={account.id} value={account.id}>
-              {account.name}
-            </option>
-          ))}
-        </select>
+        <div className="head-actions">
+          {me.role === "admin" ? (
+            <Link className="btn btn-ghost" to="/logs">
+              查看全部用户日志
+            </Link>
+          ) : null}
+          <select
+            className="input select"
+            value={accountFilter}
+            onChange={(event) =>
+              setAccountFilter(event.target.value === "all" ? "all" : Number(event.target.value))
+            }
+          >
+            <option value="all">全部账号</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </section>
 
       {error ? <div className="alert alert-danger">{error}</div> : null}

@@ -11,6 +11,7 @@ from app.config import Settings
 from app.core.crypto import CookieCipher
 from app.db.session import SessionLocal
 from app.services.accounts import AccountService
+from app.services.audit import record_audit
 from app.services.yuketang.client import RainClassAuth
 
 log = logging.getLogger("rainclass.qr")
@@ -129,7 +130,16 @@ class QrLoginManager:
                                 session.user_id, info, cookies
                             )
                             account_id = account.id
+                            account_name = account.name
                         self._set(session, status="success", account_id=account_id)
+                        record_audit(
+                            user_id=session.user_id,
+                            action="account.add",
+                            message=f"扫码添加雨课堂账号「{account_name}」",
+                            status="success",
+                            account_id=account_id,
+                            account_name=account_name,
+                        )
                         log.info("扫码登录成功 account_id=%s", account_id)
                     except Exception as exc:  # noqa: BLE001
                         log.exception("扫码成功后保存账号失败")
