@@ -1054,8 +1054,8 @@ export function ClassroomPage() {
       : snapshot.checkin.attend_status === true
         ? "已签到 · 考勤已计入"
         : snapshot.checkin.attend_status === false
-          ? "已签到 · 待考勤确认"
-          : "已签到 · 等待考勤回读";
+          ? "已签到 · 待考勤确认（自动重试）"
+          : "已签到 · 自动回读中";
   const checkinTone = !snapshot?.checkin
     ? "muted"
     : !snapshot.checkin.request_ok

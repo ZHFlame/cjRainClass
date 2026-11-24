@@ -164,5 +164,7 @@ class CheckinOut(BaseModel):
     error_message: str = ""
     message: str = ""
     already: bool = False
+    readback_attempts: int = 0
+    next_readback_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

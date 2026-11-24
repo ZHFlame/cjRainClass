@@ -41,7 +41,6 @@ export function DashboardPage() {
   const [error, setError] = useState("");
   const [records, setRecords] = useState<Record<string, Checkin>>({});
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [dynamicPrompt, setDynamicPrompt] = useState<Classroom | null>(null);
 
@@ -159,6 +158,8 @@ export function DashboardPage() {
     const tick = () => {
       if (document.visibilityState === "visible") {
         loadLessons(selectedId, true);
+        // 后台自动回读考勤后，无需手动刷新即可更新卡片状态。
+        void loadRecords();
       }
     };
     const timer = window.setInterval(tick, 30_000);
@@ -167,7 +168,7 @@ export function DashboardPage() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [selectedId, selectedAccount, loadLessons]);
+  }, [selectedId, selectedAccount, loadLessons, loadRecords]);
 
   async function refreshCurrent() {
     if (selectedId) {
@@ -215,32 +216,6 @@ export function DashboardPage() {
       }
     } finally {
       setPendingKey(null);
-    }
-  }
-
-  async function handleRefreshAttend(record: Checkin, key: string) {
-    setRefreshingKey(key);
-    try {
-      const updated = await api.post<Checkin>(
-        `/api/checkins/${record.id}/refresh`,
-      );
-      setRecords((current) => ({ ...current, [key]: updated }));
-      toast(
-        updated.message,
-        updated.attend_status === true ? "success" : "info",
-      );
-    } catch (err) {
-      if (err instanceof ApiError) {
-        toast(err.message, "error");
-        if (err.code === "YKT_SESSION_EXPIRED" || err.code === "COOKIE_INVALID") {
-          loadAccounts();
-        }
-        await loadRecords();
-      } else {
-        toast("考勤回读失败，请稍后重试", "error");
-      }
-    } finally {
-      setRefreshingKey(null);
     }
   }
 
@@ -362,7 +337,6 @@ export function DashboardPage() {
                     ? classroomPath(selectedAccount.id, classroom)
                     : "";
                   const busy = pendingKey === key;
-                  const refreshing = refreshingKey === key;
                   return (
                     <article className="card lesson-card" key={lessonId || `${classroom.classroomId}`}>
                       <div className="lesson-top">
@@ -422,15 +396,12 @@ export function DashboardPage() {
                           </Link>
                         ) : null}
 
-                        {record?.request_ok ? (
-                          <button
-                            className="btn btn-ghost"
-                            onClick={() => handleRefreshAttend(record, key)}
-                            disabled={refreshing}
-                          >
-                            {refreshing ? <span className="spinner small dark" /> : null}
-                            {refreshing ? "回读中…" : "重新回读考勤"}
-                          </button>
+                        {record?.request_ok && record.attend_status !== true ? (
+                          <p className="checkin-time muted small">
+                            {record.next_readback_at
+                              ? "考勤由系统自动回读，无需手动操作"
+                              : "考勤暂未确认"}
+                          </p>
                         ) : null}
 
                         {record ? (

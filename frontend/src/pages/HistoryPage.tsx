@@ -4,7 +4,6 @@ import { api, ApiError } from "../api";
 import type { Account, Checkin, Me } from "../types";
 import { formatDateTime, shortId } from "../lib/format";
 import { ClockIcon } from "../components/Icons";
-import { useToast } from "../components/Toast";
 
 function statusOf(record: Checkin) {
   if (!record.request_ok) return <span className="badge badge-danger">失败</span>;
@@ -18,13 +17,11 @@ interface HistoryPageProps {
 }
 
 export function HistoryPage({ me }: HistoryPageProps) {
-  const toast = useToast();
   const [records, setRecords] = useState<Checkin[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [accountFilter, setAccountFilter] = useState<number | "all">("all");
-  const [refreshingId, setRefreshingId] = useState<number | null>(null);
 
   const accountNames = useMemo(() => {
     const map = new Map<number, string>();
@@ -53,32 +50,27 @@ export function HistoryPage({ me }: HistoryPageProps) {
     load();
   }, [load]);
 
+  useEffect(() => {
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const history = await api.get<Checkin[]>("/api/checkins?limit=100");
+        setRecords(history);
+      } catch {
+        // 静默轮询失败不打断当前页面。
+      }
+    };
+    const timer = window.setInterval(() => void tick(), 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
   const filtered = accountFilter === "all"
     ? records
     : records.filter((record) => record.account_id === accountFilter);
-
-  async function handleRefresh(record: Checkin) {
-    setRefreshingId(record.id);
-    try {
-      const updated = await api.post<Checkin>(`/api/checkins/${record.id}/refresh`);
-      setRecords((current) =>
-        current.map((item) => (item.id === updated.id ? updated : item)),
-      );
-      toast(
-        updated.message,
-        updated.attend_status === true ? "success" : "info",
-      );
-    } catch (err) {
-      if (err instanceof ApiError) {
-        toast(err.message, "error");
-        await load();
-      } else {
-        toast("考勤回读失败，请稍后重试", "error");
-      }
-    } finally {
-      setRefreshingId(null);
-    }
-  }
 
   return (
     <div className="stack-lg">
@@ -151,17 +143,16 @@ export function HistoryPage({ me }: HistoryPageProps) {
                   <p className="inline-error">{record.error_message}</p>
                 ) : null}
                 <div className="history-actions">
-                  {record.request_ok ? (
-                    <button
-                      className="btn btn-ghost"
-                      onClick={() => handleRefresh(record)}
-                      disabled={refreshingId === record.id}
-                    >
-                      {refreshingId === record.id ? (
-                        <span className="spinner small dark" />
-                      ) : null}
-                      {refreshingId === record.id ? "回读中…" : "重新回读考勤"}
-                    </button>
+                  {record.request_ok && record.attend_status !== true ? (
+                    <span className="muted small">
+                      {record.next_readback_at
+                        ? `考勤由系统自动回读${
+                            record.readback_attempts
+                              ? ` · 已重试 ${record.readback_attempts} 次`
+                              : ""
+                          }`
+                        : "考勤暂未确认"}
+                    </span>
                   ) : null}
                   <span className="muted small">
                     最近检查 {formatDateTime(record.updated_at)}

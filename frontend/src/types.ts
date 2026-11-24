@@ -121,6 +121,8 @@ export interface Checkin {
   error_message: string;
   message: string;
   already: boolean;
+  readback_attempts: number;
+  next_readback_at: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import random
 import threading
+import time as time_module
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any
 
@@ -18,6 +20,7 @@ from app.services.classroom import save_credentials
 from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
 from app.services.notifications import notify_user
+from app.services.readback import schedule_readback
 from app.services.yuketang.errors import (
     CheckinError,
     is_dynamic_qr_error,
@@ -81,6 +84,18 @@ def _attend_error(attend: dict[str, Any]) -> str:
     if attend.get("attend") is None:
         return "学习记录里没有 attend_status 字段"
     return ""
+
+
+def _inter_account_delay(settings: Any) -> float:
+    """在账号之间加入随机等待，降低集中请求触发风控的概率。"""
+    low = max(
+        0.0, float(getattr(settings, "plan_account_delay_min_seconds", 5.0))
+    )
+    high = max(
+        low,
+        float(getattr(settings, "plan_account_delay_max_seconds", 15.0)),
+    )
+    return random.uniform(low, high) if high > 0 else 0.0
 
 
 class AccountPlanResult:
@@ -166,6 +181,9 @@ def _process_account(user_id: int, account_id: int, *, plan_key: str) -> Account
                         )
                     )
                     if record is not None and record.request_ok:
+                        if record.attend_status is not True:
+                            schedule_readback(record, settings=settings)
+                            db.commit()
                         result.skipped += 1
                         continue
                     if record is None:
@@ -189,6 +207,8 @@ def _process_account(user_id: int, account_id: int, *, plan_key: str) -> Account
                         record.attend_status = None
                         record.error_code = exc.code
                         record.error_message = str(exc)
+                        record.readback_attempts = 0
+                        record.next_readback_at = None
                         db.commit()
                         result.failed += 1
                         if is_dynamic_qr_error(exc.code, exc.server_msg):
@@ -207,6 +227,8 @@ def _process_account(user_id: int, account_id: int, *, plan_key: str) -> Account
                         record.request_ok = False
                         record.attend_status = None
                         record.error_message = f"签到异常：{exc}"
+                        record.readback_attempts = 0
+                        record.next_readback_at = None
                         db.commit()
                         result.failed += 1
                         result.notes.append(f"「{course_name or lesson_id}」签到异常：{exc}")
@@ -225,14 +247,23 @@ def _process_account(user_id: int, account_id: int, *, plan_key: str) -> Account
                         attend = lesson.wait_attend_state(
                             classroom_id,
                             lesson_id,
-                            attempts=2,
-                            interval=0.8,
+                            attempts=3,
+                            interval=1.0,
                         )
                         record.attend_status = attend.get("attend")
                         record.error_message = _attend_error(attend)
                     except Exception as exc:  # noqa: BLE001
                         # 签到请求已经成功，回读失败不影响本次自动签到结果。
                         record.error_message = f"考勤回读失败：{exc}"
+                        if isinstance(exc, CheckinError) and is_session_expired(
+                            exc.code, exc.status
+                        ):
+                            account.status = "expired"
+                            record.next_readback_at = None
+                        else:
+                            schedule_readback(record, settings=settings, reset=True)
+                    else:
+                        schedule_readback(record, settings=settings, reset=True)
                     db.commit()
                     result.checked += 1
 
@@ -249,6 +280,7 @@ def _process_account(user_id: int, account_id: int, *, plan_key: str) -> Account
 
 def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]:
     """返回 status, checked, skipped, failed, message。"""
+    settings = get_settings()
     with SessionLocal() as db:
         account_ids = list(
             db.scalars(
@@ -264,7 +296,17 @@ def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]
     skipped = 0
     failed = 0
     notes: list[str] = []
-    for account_id in account_ids:
+    for index, account_id in enumerate(account_ids):
+        if index > 0:
+            delay = _inter_account_delay(settings)
+            if delay > 0:
+                log.info(
+                    "巡课账号间等待 %.1fs user_id=%s account_id=%s",
+                    delay,
+                    user_id,
+                    account_id,
+                )
+                time_module.sleep(delay)
         try:
             result = _process_account(user_id, account_id, plan_key=plan_key)
         except Exception as exc:  # noqa: BLE001
@@ -474,9 +516,11 @@ class PlanScheduler:
         self._thread = threading.Thread(target=self._run, name="plan-scheduler", daemon=True)
         self._thread.start()
         log.info(
-            "巡课计划已启动: 每 %ss 检查一次，时区 UTC+%s",
+            "巡课计划已启动: 每 %ss 检查一次，时区 UTC+%s，账号间隔 %.0f-%.0fs",
             settings.plan_check_interval_seconds,
             settings.plan_utc_offset_hours,
+            settings.plan_account_delay_min_seconds,
+            settings.plan_account_delay_max_seconds,
         )
 
     def _run(self) -> None:

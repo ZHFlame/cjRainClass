@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 
 from app.api import checkins as checkins_api
@@ -110,6 +112,39 @@ def test_checkin_readback_false_is_reported(client: TestClient, monkeypatch) -> 
     assert response.json()["request_ok"] is True
     assert response.json()["attend_status"] is False
     assert "尚未计入" in response.json()["message"]
+
+
+def test_checkin_false_schedules_automatic_readback(
+    client: TestClient, monkeypatch
+) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account()
+
+    class FalseLesson(SuccessLesson):
+        def wait_attend_state(self, classroom_id, lesson_id):
+            return {"found": True, "attend": False}
+
+    _patch(monkeypatch, FalseLesson)
+    monkeypatch.setattr(
+        checkins_api,
+        "get_settings",
+        lambda: SimpleNamespace(
+            checkin_source=21,
+            dynamic_checkin_source=46,
+            checkin_readback_enabled=True,
+            checkin_readback_initial_delay_seconds=20,
+            checkin_readback_max_attempts=8,
+        ),
+    )
+
+    response = client.post(
+        "/api/checkins", headers={"X-CSRF-Token": csrf}, json=_payload(account_id)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["attend_status"] is False
+    assert body["readback_attempts"] == 1
+    assert body["next_readback_at"] is not None
 
 
 def test_checkin_session_expired_marks_account(client: TestClient, monkeypatch) -> None:

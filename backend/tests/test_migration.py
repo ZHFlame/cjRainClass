@@ -144,4 +144,6 @@ def test_migrate_adds_classroom_credentials_to_checkin_records(tmp_path) -> None
             "bearer_token_enc",
             "lesson_token_enc",
             "classroom_entered_at",
+            "readback_attempts",
+            "next_readback_at",
         } <= columns

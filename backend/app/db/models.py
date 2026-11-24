@@ -104,6 +104,11 @@ class CheckinRecord(Base):
     attend_status: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     error_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_message: Mapped[str] = mapped_column(Text, default="")
+    # 自动考勤回读：request_ok 后若尚未计入，后台按 next_readback_at 继续重试。
+    readback_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_readback_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime, nullable=True
+    )
     # 课堂凭证：只保存 Fernet 密文，接口永不返回。
     source: Mapped[int] = mapped_column(Integer, default=21)
     bearer_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -8,6 +8,7 @@ os.environ.setdefault("YKT_LOG_LEVEL", "WARNING")
 os.environ.setdefault("YKT_INSPECT_ENABLED", "false")
 os.environ.setdefault("YKT_PUSH_ENABLED", "false")
 os.environ.setdefault("YKT_PLAN_ENABLED", "false")
+os.environ.setdefault("YKT_CHECKIN_READBACK_ENABLED", "false")
 os.environ.setdefault("YKT_CLASSROOM_TRACE", "false")
 
 import pytest  # noqa: E402

@@ -78,6 +78,16 @@ class Settings(BaseSettings):
     plan_check_interval_seconds: int = 30
     plan_grace_minutes: int = 90
     plan_utc_offset_hours: int = 8
+    # 自动巡课时多个账号之间随机等待，避免同一时间集中请求。
+    plan_account_delay_min_seconds: float = 5.0
+    plan_account_delay_max_seconds: float = 15.0
+    # 签到成功后自动回读考勤；未计入时后台继续重试，无需用户手动点击。
+    checkin_readback_enabled: bool = True
+    checkin_readback_initial_delay_seconds: int = 20
+    checkin_readback_interval_seconds: int = 15
+    checkin_readback_max_attempts: int = 8
+    checkin_readback_max_interval_seconds: int = 300
+    checkin_readback_max_age_minutes: int = 45
     push_enabled: bool = True
     push_subject: str = "mailto:admin@example.com"
     frontend_dist: Path = ROOT_DIR / "frontend" / "dist"

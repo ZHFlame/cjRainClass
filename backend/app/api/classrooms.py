@@ -35,6 +35,7 @@ from app.services.classroom import (
 from app.services.classroom_rooms import ClassroomManager, ClassroomRoom, RoomCredentials
 from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
+from app.services.readback import schedule_readback
 from app.services.yuketang.errors import (
     CheckinError,
     is_dynamic_qr_error,
@@ -127,6 +128,8 @@ def _join_sync(
             credentials = load_credentials(record, cipher)
             if credentials is not None and not payload.refresh:
                 mark_classroom_entered(record)
+                if record.request_ok and record.attend_status is not True:
+                    schedule_readback(record, settings=settings)
                 db.commit()
                 db.refresh(record)
                 return _room_credentials(account, record, cipher)
@@ -153,6 +156,8 @@ def _join_sync(
                     record.request_ok = False
                     record.error_code = exc.code
                     record.error_message = str(exc)
+                    record.readback_attempts = 0
+                    record.next_readback_at = None
                     db.commit()
                     if is_session_expired(exc.code, exc.status):
                         AccountService(db, cipher).mark_expired(account)
@@ -193,6 +198,7 @@ def _join_sync(
                 record.error_code = None
                 record.error_message = ""
                 mark_classroom_entered(record)
+                schedule_readback(record, settings=settings, reset=True)
                 try:
                     persist_session_cookies(db, account, auth, cipher, commit=False)
                 except Exception:  # noqa: BLE001

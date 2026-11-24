@@ -18,6 +18,7 @@ from app.services.accounts import AccountService
 from app.services.classroom import save_credentials
 from app.services.classroom_trace import get_trace
 from app.services.locks import account_lock
+from app.services.readback import apply_attend, schedule_readback
 from app.services.yuketang.errors import (
     CheckinError,
     is_dynamic_qr_error,
@@ -40,10 +41,10 @@ def _message(record: CheckinRecord) -> str:
     if record.attend_status is False:
         if record.error_message:
             return f"考勤尚未计入；最近一次回读失败：{record.error_message}"
-        return "签到请求已接受，考勤尚未计入"
+        return "签到请求已接受，考勤尚未计入，系统会自动继续回读"
     if record.error_message:
-        return f"签到请求已提交，但考勤回读失败：{record.error_message}"
-    return "签到请求已接受，考勤状态未确认"
+        return f"签到请求已提交，考勤暂未回读成功，系统会自动重试：{record.error_message}"
+    return "签到请求已接受，正在自动回读考勤"
 
 
 def _to_out(
@@ -62,6 +63,8 @@ def _to_out(
         error_message=record.error_message,
         message=message or _message(record),
         already=already,
+        readback_attempts=record.readback_attempts,
+        next_readback_at=record.next_readback_at,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )
@@ -72,29 +75,6 @@ def _safe_persist(db: Session, account: Account, auth, cipher) -> None:
         persist_session_cookies(db, account, auth, cipher, commit=False)
     except Exception as exc:  # noqa: BLE001
         log.warning("Cookie 回写失败 account_id=%s: %s", account.id, exc)
-
-
-def _readback_issue(attend: dict) -> str:
-    if not attend.get("found"):
-        return "学习记录中没有找到该课节"
-    if attend.get("attend") is None:
-        return "学习记录里没有 attend_status 字段"
-    return ""
-
-
-def _apply_attend(
-    record: CheckinRecord,
-    attend: dict,
-    readback_error: Exception | None,
-) -> None:
-    if readback_error is not None:
-        # 回读失败时保留上一次已知状态，只记录本次失败原因。
-        record.error_code = getattr(readback_error, "code", -1)
-        record.error_message = str(readback_error)
-        return
-    record.attend_status = attend.get("attend")
-    record.error_code = None
-    record.error_message = _readback_issue(attend)
 
 
 @router.post("/api/checkins", response_model=CheckinOut)
@@ -118,6 +98,10 @@ def create_checkin(
             )
         )
         if record is not None and record.request_ok:
+            if record.attend_status is not True:
+                schedule_readback(record, settings=settings)
+                db.commit()
+                db.refresh(record)
             return _to_out(record, already=True, message="该课堂已签到，无需重复提交")
 
         if record is None:
@@ -152,6 +136,8 @@ def create_checkin(
                 record.attend_status = None
                 record.error_code = exc.code
                 record.error_message = str(exc)
+                record.readback_attempts = 0
+                record.next_readback_at = None
                 db.commit()
                 if is_session_expired(exc.code, exc.status):
                     service.mark_expired(account)
@@ -188,11 +174,14 @@ def create_checkin(
                 log.warning("考勤回读失败 lesson_id=%s: %s", payload.lesson_id, exc)
 
             _safe_persist(db, account, auth, cipher)
-            _apply_attend(record, attend, readback_error)
+            apply_attend(record, attend, readback_error)
             if readback_error is not None and isinstance(
                 readback_error, CheckinError
             ) and is_session_expired(readback_error.code, readback_error.status):
+                record.next_readback_at = None
                 service.mark_expired(account)
+            else:
+                schedule_readback(record, settings=settings, reset=True)
 
             db.commit()
             db.refresh(record)
@@ -264,16 +253,21 @@ def refresh_checkin(
                 )
 
             _safe_persist(db, account, auth, cipher)
-            _apply_attend(record, attend, readback_error)
+            apply_attend(record, attend, readback_error)
             record.updated_at = utcnow()
+            if readback_error is not None and isinstance(
+                readback_error, CheckinError
+            ) and is_session_expired(readback_error.code, readback_error.status):
+                service.mark_expired(account)
+                record.next_readback_at = None
+            elif record.attend_status is True:
+                record.next_readback_at = None
+            else:
+                schedule_readback(record, settings=settings)
             db.commit()
 
             if readback_error is not None:
                 if isinstance(readback_error, CheckinError):
-                    if is_session_expired(
-                        readback_error.code, readback_error.status
-                    ):
-                        service.mark_expired(account)
                     raise ykt_http_error(readback_error) from readback_error
                 raise HTTPException(
                     status_code=502,

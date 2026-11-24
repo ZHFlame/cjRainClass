@@ -81,5 +81,14 @@ def migrate_sqlite(engine: Engine) -> None:
                 conn.exec_driver_sql(
                     "ALTER TABLE checkin_records ADD COLUMN classroom_entered_at DATETIME"
                 )
+            if "readback_attempts" not in checkin_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE checkin_records ADD COLUMN "
+                    "readback_attempts INTEGER NOT NULL DEFAULT 0"
+                )
+            if "next_readback_at" not in checkin_columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE checkin_records ADD COLUMN next_readback_at DATETIME"
+                )
 
     log.info("数据库字段迁移完成")

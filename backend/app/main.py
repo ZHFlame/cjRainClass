@@ -19,6 +19,7 @@ from app.services.classroom_rooms import ClassroomManager
 from app.services.inspector import CookieInspector
 from app.services.plans import PlanScheduler
 from app.services.qr_login import QrLoginManager
+from app.services.readback import ReadbackScheduler
 
 log = logging.getLogger("rainclass.app")
 
@@ -32,10 +33,13 @@ async def lifespan(app: FastAPI):
     await app.state.classroom_manager.start()
     app.state.plan_scheduler = PlanScheduler()
     app.state.plan_scheduler.start()
+    app.state.readback_scheduler = ReadbackScheduler()
+    app.state.readback_scheduler.start()
     log.info("应用启动，数据目录=%s", app.state.settings.data_dir)
     yield
     app.state.inspector.stop()
     app.state.plan_scheduler.stop()
+    app.state.readback_scheduler.stop()
     await app.state.classroom_manager.stop()
     app.state.qr_manager.shutdown()
     log.info("应用停止")
