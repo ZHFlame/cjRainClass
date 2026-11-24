@@ -160,6 +160,7 @@ def test_frontend_trace_endpoint_is_noop_when_disabled(client) -> None:
             user_id=1,
             ykt_uid="1001",
             name="测试",
+            school_number="admin",
             cookies_enc=get_cipher().encrypt({"sessionid": "x"}),
             status="active",
         )
@@ -199,6 +200,7 @@ def test_frontend_trace_endpoint_writes_when_enabled(client, monkeypatch, tmp_pa
             user_id=1,
             ykt_uid="1001",
             name="测试",
+            school_number="admin",
             cookies_enc=get_cipher().encrypt({"sessionid": "x"}),
             status="active",
         )

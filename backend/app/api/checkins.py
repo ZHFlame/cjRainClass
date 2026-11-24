@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_csrf
 from app.api.errors import ykt_http_error
+from app.api.guards import ensure_account_authorized
 from app.config import get_settings
 from app.core.crypto import CookieCipherError, get_cipher
 from app.db.base import utcnow
@@ -89,6 +90,7 @@ def create_checkin(
     account = service.get_owned(user.id, payload.account_id)
     if account is None:
         raise HTTPException(status_code=404, detail="账号不存在")
+    ensure_account_authorized(user, account)
 
     with account_lock(account.id):
         record = db.scalar(
@@ -223,6 +225,7 @@ def refresh_checkin(
     account = service.get_owned(user.id, record.account_id)
     if account is None:
         raise HTTPException(status_code=404, detail="账号不存在")
+    ensure_account_authorized(user, account)
 
     with account_lock(account.id):
         try:

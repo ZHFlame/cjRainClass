@@ -103,6 +103,8 @@ class AccountOut(BaseModel):
     school: str | None = None
     has_avatar: bool = False
     status: str
+    authorized: bool = True
+    authorization_message: str = ""
     last_verified_at: datetime | None = None
     last_inspected_at: datetime | None = None
     created_at: datetime

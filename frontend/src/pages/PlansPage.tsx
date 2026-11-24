@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import type { PlanInfo, PlansResponse } from "../types";
-import { CalendarIcon, RefreshIcon } from "../components/Icons";
+import { BookIcon, CalendarIcon, RefreshIcon } from "../components/Icons";
 import { useToast } from "../components/Toast";
 import { formatDateTime } from "../lib/format";
+
+const PLAN_NOTES = [
+  "每次执行只处理当时仍处于“进行中”的课堂；已经签到成功的课程会跳过。",
+  "多个账号之间会自动随机等待数秒，逐个处理，避免同一时间集中请求。",
+  "签到成功后会自动回读考勤；若考勤尚未计入，后台会继续重试一段时间，无需手动点击回读。",
+  "如果执行时账号登录态失效，会在结果中标记失败，并发送通知提醒重新扫码。",
+  "执行结果会显示在本页，同时写入站内通知；开启推送后会同步发送系统通知。",
+];
 
 const RUN_STATUS: Record<string, { label: string; tone: string }> = {
   success: { label: "执行成功", tone: "success" },
@@ -160,15 +168,22 @@ export function PlansPage() {
         </div>
       )}
 
-      <section className="card plan-notes">
-        <h2>执行说明</h2>
-        <ul className="plain-list">
-          <li>每次执行只处理当时仍处于“进行中”的课堂；已经签到成功的课程会跳过。</li>
-          <li>多个账号之间会自动随机等待数秒，逐个处理，避免同一时间集中请求。</li>
-          <li>签到成功后会自动回读考勤；若考勤尚未计入，后台会继续重试一段时间，无需手动点击回读。</li>
-          <li>如果执行时账号登录态失效，会在结果中标记失败，并发送通知提醒重新扫码。</li>
-          <li>动态二维码课堂无法绕过二维码校验，需要你在收到通知后手动进入课堂签到。</li>
-          <li>执行结果会显示在本页，同时写入站内通知；开启推送后会同步发送系统通知。</li>
+      <section className="plan-notes">
+        <div className="plan-notes-head">
+          <span className="plan-notes-icon" aria-hidden="true">
+            <BookIcon size={18} />
+          </span>
+          <h2>执行说明</h2>
+        </div>
+        <ul className="plan-notes-list">
+          {PLAN_NOTES.map((note, index) => (
+            <li key={note}>
+              <span className="plan-note-index" aria-hidden="true">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <p>{note}</p>
+            </li>
+          ))}
         </ul>
       </section>
     </div>

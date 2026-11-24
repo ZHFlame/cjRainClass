@@ -13,6 +13,7 @@ from app.core.crypto import CookieCipherError, get_cipher
 from app.db.models import Account, User
 from app.db.session import get_db
 from app.schemas.auth import AccountOut, QrSessionOut, QrStatusOut
+from app.services.account_access import account_authorization_error
 from app.services.accounts import AccountService
 from app.services.audit import record_audit
 from app.services.avatars import AvatarError, fetch_avatar
@@ -37,14 +38,18 @@ def _owned(db: Session, user: User, account_id: int) -> Account:
     return account
 
 
+def _out(user: User, account: Account) -> AccountOut:
+    message = account_authorization_error(user, account)
+    return AccountOut.model_validate(account).model_copy(
+        update={"authorized": not message, "authorization_message": message}
+    )
+
+
 @router.get("", response_model=list[AccountOut])
 def list_accounts(
     user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> list[AccountOut]:
-    return [
-        AccountOut.model_validate(account)
-        for account in _service(db).list(user.id)
-    ]
+    return [_out(user, account) for account in _service(db).list(user.id)]
 
 
 @router.get("/{account_id}/avatar")
@@ -189,6 +194,26 @@ def verify_account(
         )
 
     service.update_profile(account, info)
+    authorization_message = account_authorization_error(user, account)
+    if authorization_message:
+        account.status = "unauthorized"
+        db.commit()
+        record_audit(
+            user_id=user.id,
+            action="account.verify",
+            message=f"雨课堂账号「{account.name}」未授权：{authorization_message}",
+            status="danger",
+            account_id=account.id,
+            account_name=account.name,
+            db=db,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "YKT_ACCOUNT_UNAUTHORIZED",
+                "message": authorization_message,
+            },
+        )
     record_audit(
         user_id=user.id,
         action="account.verify",
@@ -199,5 +224,5 @@ def verify_account(
         db=db,
     )
     log.info("账号会话校验成功 account_id=%s", account.id)
-    return AccountOut.model_validate(account)
+    return _out(user, account)
 

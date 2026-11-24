@@ -2,22 +2,26 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api import accounts as accounts_api
 from app.core.crypto import get_cipher
-from app.db.models import Account
+from app.db.models import Account, User
 from app.db.session import SessionLocal
+from app.services.accounts import AccountService
 from tests.conftest import setup_admin
 
 
-def _create_account(cookies: dict | None = None) -> int:
+def _create_account(
+    cookies: dict | None = None, school_number: str = "admin"
+) -> int:
     with SessionLocal() as db:
         account = Account(
             user_id=1,
             ykt_uid="59053419",
             name="测试用户",
-            school_number="20260001",
+            school_number=school_number,
             cookies_enc=get_cipher().encrypt(cookies or {"sessionid": "old-cookie"}),
             status="active",
         )
@@ -93,7 +97,7 @@ def test_verify_account_updates_profile_and_cookies(
             return {
                 "id": "59053419",
                 "name": "新名字",
-                "schoolNumber": "20260001",
+                "schoolNumber": "admin",
                 "school": "测试大学",
                 "avatar": "http://qn-sx.yuketang.cn/tougao_pic_test.png",
             }
@@ -194,3 +198,67 @@ def test_account_avatar_missing_returns_404(client: TestClient) -> None:
     account_id = _create_account()
     response = client.get(f"/api/accounts/{account_id}/avatar")
     assert response.status_code == 404
+
+
+def test_account_authorization_mismatch_blocks_use(client: TestClient) -> None:
+    setup_admin(client)
+    account_id = _create_account(school_number="20260001")
+
+    listed = client.get("/api/accounts").json()[0]
+    assert listed["authorized"] is False
+    assert "学号" in listed["authorization_message"]
+
+    response = client.get(f"/api/accounts/{account_id}/lessons")
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == "YKT_ACCOUNT_UNAUTHORIZED"
+
+
+def test_verify_mismatched_account_marks_unauthorized(
+    client: TestClient, monkeypatch
+) -> None:
+    csrf = setup_admin(client)
+    account_id = _create_account(school_number="20260001")
+
+    class FakeAuth:
+        def validate_session(self):
+            return {
+                "id": "59053419",
+                "name": "别人",
+                "schoolNumber": "20260002",
+                "school": "测试大学",
+            }
+
+        def export_cookies(self):
+            return {"sessionid": "rotated-cookie"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        accounts_api, "open_account_session", lambda *args, **kwargs: FakeAuth()
+    )
+    response = client.post(
+        f"/api/accounts/{account_id}/verify",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "YKT_ACCOUNT_UNAUTHORIZED"
+
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        assert account.status == "unauthorized"
+
+
+def test_save_login_rejects_other_students_account(client: TestClient) -> None:
+    setup_admin(client)
+    with SessionLocal() as db:
+        user = db.get(User, 1)
+        assert user is not None
+        with pytest.raises(PermissionError):
+            AccountService(db, get_cipher()).save_login(
+                user,
+                {"id": "999", "name": "别人", "schoolNumber": "20260002"},
+                {"sessionid": "x"},
+            )
+        assert db.query(Account).count() == 0

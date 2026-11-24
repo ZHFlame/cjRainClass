@@ -70,13 +70,38 @@ function App() {
   useEffect(() => {
     if (!boot.me) return;
     void syncPushSubscription();
+
+    let lastPointerAttempt = 0;
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "push-subscription-change") {
-        void syncPushSubscription();
+        void syncPushSubscription(true);
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void syncPushSubscription();
+    };
+    const onPointer = () => {
+      const now = Date.now();
+      if (now - lastPointerAttempt < 60_000) return;
+      lastPointerAttempt = now;
+      // iOS 有时要求用户手势才能重建丢失的订阅；触摸后最多每分钟重试一次。
+      void syncPushSubscription(true);
+    };
+
     navigator.serviceWorker?.addEventListener("message", onMessage);
-    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("online", onVisible);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onVisible);
+      window.removeEventListener("pointerdown", onPointer);
+    };
   }, [boot.me]);
 
   function handleAuthed(me: Me) {

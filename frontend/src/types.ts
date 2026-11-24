@@ -71,7 +71,9 @@ export interface Account {
   school_number: string | null;
   school: string | null;
   has_avatar: boolean;
-  status: "active" | "expired" | string;
+  status: "active" | "expired" | "unauthorized" | string;
+  authorized: boolean;
+  authorization_message: string;
   last_verified_at: string | null;
   last_inspected_at: string | null;
   created_at: string;

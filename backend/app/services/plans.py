@@ -15,6 +15,7 @@ from app.core.crypto import CookieCipherError, get_cipher
 from app.db.base import utcnow
 from app.db.models import Account, CheckinRecord, PlanRun, User, UserPlan
 from app.db.session import SessionLocal
+from app.services.account_access import account_authorization_error
 from app.services.audit import record_audit
 from app.services.classroom import save_credentials
 from app.services.classroom_trace import get_trace
@@ -282,20 +283,35 @@ def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]
     """返回 status, checked, skipped, failed, message。"""
     settings = get_settings()
     with SessionLocal() as db:
-        account_ids = list(
+        user = db.get(User, user_id)
+        accounts = list(
             db.scalars(
-                select(Account.id)
+                select(Account)
                 .where(Account.user_id == user_id, Account.status == "active")
                 .order_by(Account.id)
             )
         )
+    if user is None:
+        return "failed", 0, 0, 1, "用户不存在"
+    account_ids: list[int] = []
+    unauthorized: list[str] = []
+    for account in accounts:
+        message = account_authorization_error(user, account)
+        if message:
+            unauthorized.append(f"「{account.name}」{message}")
+        else:
+            account_ids.append(account.id)
     if not account_ids:
+        if unauthorized:
+            return "failed", 0, 0, len(unauthorized), "；".join(unauthorized[:3])
         return "empty", 0, 0, 0, "没有可用的雨课堂账号"
 
     checked = 0
     skipped = 0
     failed = 0
     notes: list[str] = []
+    if unauthorized:
+        notes.append("未授权账号已跳过：" + "；".join(unauthorized[:3]))
     for index, account_id in enumerate(account_ids):
         if index > 0:
             delay = _inter_account_delay(settings)
@@ -320,7 +336,10 @@ def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]
         notes.extend(result.notes)
 
     if checked == 0 and skipped == 0 and failed == 0:
-        return "empty", 0, 0, 0, "当前没有进行中的课堂"
+        summary = "当前没有进行中的课堂"
+        if notes:
+            summary += "；" + "；".join(notes[:4])
+        return "empty", 0, 0, 0, summary[:1200]
     if failed > 0:
         status = "partial" if checked > 0 or skipped > 0 else "failed"
     elif checked > 0 or skipped > 0:
@@ -470,8 +489,10 @@ def run_due_plans(now: datetime | None = None) -> list[dict[str, Any]]:
                 status=(
                     "success"
                     if status == "success"
+                    else "info"
+                    if status == "empty"
                     else "warning"
-                    if status == "partial" or status == "empty"
+                    if status == "partial"
                     else "danger"
                 ),
             )

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from app.config import Settings
 from app.core.crypto import CookieCipher
+from app.db.models import User
 from app.db.session import SessionLocal
 from app.services.accounts import AccountService
 from app.services.audit import record_audit
@@ -126,8 +127,11 @@ class QrLoginManager:
                         info = auth.get_basic_info()
                         cookies = auth.export_cookies()
                         with SessionLocal() as db:
+                            user = db.get(User, session.user_id)
+                            if user is None:
+                                raise ValueError("登录用户不存在")
                             account = AccountService(db, self._cipher).save_login(
-                                session.user_id, info, cookies
+                                user, info, cookies
                             )
                             account_id = account.id
                             account_name = account.name
@@ -141,6 +145,15 @@ class QrLoginManager:
                             account_name=account_name,
                         )
                         log.info("扫码登录成功 account_id=%s", account_id)
+                    except PermissionError as exc:
+                        self._set(session, status="failed", error=str(exc))
+                        record_audit(
+                            user_id=session.user_id,
+                            action="account.add_rejected",
+                            message=f"拒绝添加雨课堂账号：{exc}",
+                            status="danger",
+                        )
+                        log.warning("拒绝添加未授权账号 user_id=%s: %s", session.user_id, exc)
                     except Exception as exc:  # noqa: BLE001
                         log.exception("扫码成功后保存账号失败")
                         self._set(session, status="failed", error=f"保存账号失败: {exc}")

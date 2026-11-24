@@ -33,6 +33,7 @@ ACTION_LABELS = {
     "auth.password_change": "修改密码",
     "admin.setup": "初始化管理员",
     "account.add": "添加雨课堂账号",
+    "account.add_rejected": "拒绝添加未授权账号",
     "account.delete": "删除雨课堂账号",
     "account.verify": "校验账号会话",
     "plan.join": "加入巡课计划",
@@ -91,12 +92,16 @@ def _audit_item(row: AuditLog, user: User | None) -> AdminLogOut:
         user.username if user is not None else str(actor.get("student_number") or "")
     )
     message = str(payload.get("message") or row.detail or "")
+    status = str(payload.get("status") or "info")
+    # 历史记录里“没有进行中的课堂”曾被标记为 warning；展示时按普通记录处理。
+    if row.action == "plan.run" and "当前没有进行中的课堂" in message:
+        status = "info"
     return AdminLogOut(
         id=f"audit-{row.id}",
         kind="audit",
         action=row.action,
         label=ACTION_LABELS.get(row.action, row.action),
-        status=str(payload.get("status") or "info"),
+        status=status,
         user_id=row.user_id,
         user_name=actor_name,
         student_number=actor_number,

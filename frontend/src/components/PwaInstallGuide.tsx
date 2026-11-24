@@ -146,7 +146,8 @@ export function PwaInstallGuide() {
       </ol>
 
       <p className="install-note">
-        小提示：必须使用 HTTPS 访问（本站已启用）。iPhone 安装后，Web Push 需要 iOS 16.4+；
+        小提示：必须使用 HTTPS 访问（本站已启用）。iPhone 安装后，Web Push 需要 iOS 16.4+，
+        并且必须从主屏幕图标打开；Safari 标签页关闭后无法接收推送。
         如果桌面已经有旧图标，建议先删除再重新添加，确保名称和图标是最新版本。
       </p>
     </section>

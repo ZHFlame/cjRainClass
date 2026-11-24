@@ -1,4 +1,6 @@
-const CACHE = "ykt-shell-v7";
+const CACHE = "ykt-shell-v8";
+const PUSH_CACHE = "rainclass-push-v1";
+const PUSH_SUBSCRIPTION_KEY = "/__rainclass_push_subscription__";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -15,7 +17,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))),
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE && key !== PUSH_CACHE)
+            .map((key) => caches.delete(key)),
+        ),
       )
       .then(() => self.clients.claim()),
   );
@@ -100,15 +106,39 @@ self.addEventListener("notificationclick", (event) => {
   );
 });
 
-// 浏览器轮换推送订阅时，通知当前打开的页面重新上报订阅。
+// 浏览器轮换推送订阅时，先暂存新订阅，再通知打开的页面重新上报。
+// 应用关闭时页面收不到消息，下次启动会从 Cache Storage 补报。
 self.addEventListener("pushsubscriptionchange", (event) => {
+  const subscription = event.newSubscription;
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
-        clientList.forEach((client) => {
-          client.postMessage({ type: "push-subscription-change" });
+    (async () => {
+      if (subscription) {
+        try {
+          const cache = await caches.open(PUSH_CACHE);
+          await cache.put(
+            PUSH_SUBSCRIPTION_KEY,
+            new Response(
+              JSON.stringify({
+                subscription: subscription.toJSON(),
+                saved_at: Date.now(),
+              }),
+              { headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        } catch {
+          // Cache Storage 不可用时只依赖打开页面后的重新订阅。
+        }
+      }
+      const clientList = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      clientList.forEach((client) => {
+        client.postMessage({
+          type: "push-subscription-change",
+          subscription: subscription ? subscription.toJSON() : null,
         });
-      }),
+      });
+    })(),
   );
 });

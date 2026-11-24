@@ -18,6 +18,7 @@ def _create_account() -> int:
             user_id=1,
             ykt_uid="59053419",
             name="测试用户",
+            school_number="admin",
             cookies_enc=get_cipher().encrypt({"sessionid": "old-cookie"}),
             status="active",
         )

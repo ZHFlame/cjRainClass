@@ -8,6 +8,7 @@ import { PlusIcon, RefreshIcon, ShieldIcon, TrashIcon } from "../components/Icon
 import { formatDateTime } from "../lib/format";
 
 function statusBadge(account: Account) {
+  if (!account.authorized) return <span className="badge badge-danger">未授权</span>;
   if (account.status === "active") return <span className="badge badge-success">会话有效</span>;
   if (account.status === "expired") return <span className="badge badge-danger">需要重新登录</span>;
   return <span className="badge badge-muted">{account.status}</span>;
@@ -54,6 +55,8 @@ export function AccountsPage() {
               item.id === account.id ? { ...item, status: "expired" } : item,
             ),
           );
+        } else if (err.code === "YKT_ACCOUNT_UNAUTHORIZED") {
+          await loadAccounts();
         }
       } else {
         toast("校验失败，请重试", "error");
@@ -83,7 +86,9 @@ export function AccountsPage() {
         <div>
           <p className="eyebrow">Accounts</p>
           <h1>雨课堂账号</h1>
-          <p className="muted">扫码添加账号；Cookie 会加密保存在本机，不会返回给浏览器。</p>
+          <p className="muted">
+            扫码添加账号；Cookie 会加密保存在本机，不会返回给浏览器。雨课堂账号的学号必须与当前登录学号一致。
+          </p>
         </div>
         <button className="btn btn-primary" onClick={() => setQrOpen(true)}>
           <PlusIcon size={17} />
@@ -124,6 +129,10 @@ export function AccountsPage() {
                 </div>
                 {statusBadge(account)}
               </div>
+
+              {!account.authorized && account.authorization_message ? (
+                <p className="inline-error">{account.authorization_message}</p>
+              ) : null}
 
               <dl className="account-meta">
                 <div>

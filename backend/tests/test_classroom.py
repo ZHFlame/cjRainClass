@@ -203,6 +203,7 @@ def test_credentials_are_encrypted_roundtrip(client) -> None:
             user_id=1,
             ykt_uid="1001",
             name="测试",
+            school_number="admin",
             cookies_enc=cipher.encrypt({"sessionid": "x"}),
             status="active",
         )
@@ -383,6 +384,7 @@ def test_submitted_map_only_keeps_success_and_answer(client) -> None:
             user_id=1,
             ykt_uid="1001",
             name="测试",
+            school_number="admin",
             cookies_enc=cipher.encrypt({"sessionid": "x"}),
             status="active",
         )
@@ -440,6 +442,7 @@ def test_snapshot_includes_checkin_state(client) -> None:
             user_id=1,
             ykt_uid="1001",
             name="测试",
+            school_number="admin",
             cookies_enc=cipher.encrypt({"sessionid": "x"}),
             status="active",
         )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, timedelta
 from types import SimpleNamespace
 
@@ -7,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.crypto import get_cipher
-from app.db.models import Account, CheckinRecord, PlanRun, User, UserPlan
+from app.db.models import Account, AuditLog, CheckinRecord, PlanRun, User, UserPlan
 from app.db.session import SessionLocal
 from app.services import plans
 from tests.conftest import setup_admin
@@ -174,6 +175,7 @@ def test_auto_checkin_records_success(monkeypatch) -> None:
             user_id=user_id,
             ykt_uid="auto-1",
             name="自动账号",
+            school_number="auto-checkin",
             cookies_enc=cipher.encrypt({"sessionid": "x"}),
             status="active",
         )
@@ -241,3 +243,59 @@ def test_auto_checkin_records_success(monkeypatch) -> None:
         assert record.course_name == "高等数学"
         assert record.source == 21
         assert record.bearer_token_enc
+
+
+def test_empty_plan_run_is_not_warning(client, monkeypatch) -> None:
+    with SessionLocal() as db:
+        user = User(
+            username="empty-planner",
+            name="空计划用户",
+            password_hash="x",
+            role="user",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        user_id = user.id
+
+    target = plans.plan_target("morning", date(2026, 11, 23))
+    with SessionLocal() as db:
+        db.add(
+            UserPlan(
+                user_id=user_id,
+                plan="morning",
+                enabled=True,
+                joined_at=target.astimezone(UTC) - timedelta(hours=1),
+            )
+        )
+        db.commit()
+
+    monkeypatch.setattr(
+        plans,
+        "get_settings",
+        lambda: SimpleNamespace(
+            plan_enabled=True,
+            plan_grace_minutes=90,
+            plan_utc_offset_hours=8,
+        ),
+    )
+    monkeypatch.setattr(
+        plans,
+        "_execute_plan",
+        lambda *args: ("empty", 0, 0, 0, "当前没有进行中的课堂"),
+    )
+    monkeypatch.setattr(plans, "_notify_plan", lambda *args: None)
+
+    executed = plans.run_due_plans(now=target + timedelta(minutes=5))
+    assert executed[0]["status"] == "empty"
+
+    with SessionLocal() as db:
+        row = db.scalar(
+            select(AuditLog)
+            .where(AuditLog.action == "plan.run")
+            .order_by(AuditLog.id.desc())
+        )
+        assert row is not None
+        detail = json.loads(row.detail)
+        assert detail["status"] == "info"

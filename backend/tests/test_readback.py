@@ -200,6 +200,7 @@ def test_plan_checkin_waits_between_accounts(
                     user_id=user_id,
                     ykt_uid=f"delay-{index}",
                     name=f"延时账号 {index}",
+                    school_number="delay-plan-user",
                     cookies_enc=cipher.encrypt({"sessionid": "x"}),
                     status="active",
                 )

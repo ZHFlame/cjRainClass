@@ -18,6 +18,7 @@ def _create_account(name: str = "测试用户") -> int:
             user_id=1,
             ykt_uid="59053419",
             name=name,
+            school_number="admin",
             cookies_enc=get_cipher().encrypt({"sessionid": "old-cookie"}),
             status="active",
             last_verified_at=utcnow(),
@@ -58,7 +59,7 @@ def test_inspection_keeps_valid_account_active(
 ) -> None:
     setup_admin(client)
     account_id = _create_account()
-    _patch(monkeypatch, FakeAuth({"id": "59053419", "name": "新名字", "schoolNumber": "20260001"}))
+    _patch(monkeypatch, FakeAuth({"id": "59053419", "name": "新名字", "schoolNumber": "admin"}))
 
     stats = inspector_api.inspect_accounts_once()
     assert stats["valid"] == 1

@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app.api.deps import get_current_user, get_current_user_id, require_csrf
 from app.api.errors import ykt_http_error
+from app.api.guards import ensure_account_authorized
 from app.config import get_settings
 from app.core.crypto import CookieCipherError, get_cipher
 from app.db.models import Account, CheckinRecord, ClassroomAnswer, User
@@ -108,6 +109,10 @@ def _join_sync(
     cipher = get_cipher()
     with SessionLocal() as db:
         account = _owned_account(db, user_id, account_id)
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="用户不存在")
+        ensure_account_authorized(user, account)
 
         with account_lock(account.id):
             record = _find_record(db, user_id, account_id, lesson_id)
@@ -216,6 +221,10 @@ def _credentials_sync(
     cipher = get_cipher()
     with SessionLocal() as db:
         account = _owned_account(db, user_id, account_id)
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="用户不存在")
+        ensure_account_authorized(user, account)
         record = _find_record(db, user_id, account_id, lesson_id)
         if record is None:
             raise HTTPException(
@@ -539,7 +548,8 @@ async def classroom_trace_events(
 ) -> dict:
     """前端关键事件，仅在 YKT_CLASSROOM_TRACE 开启时落盘。"""
     with SessionLocal() as db:
-        _owned_account(db, user.id, account_id)
+        account = _owned_account(db, user.id, account_id)
+        ensure_account_authorized(user, account)
     trace = get_trace(get_settings(), account_id, lesson_id)
     if trace is None:
         return {"ok": True, "enabled": False}
@@ -555,6 +565,8 @@ async def classroom_answers(
     user: User = Depends(get_current_user),
 ) -> dict:
     with SessionLocal() as db:
+        account = _owned_account(db, user.id, account_id)
+        ensure_account_authorized(user, account)
         rows = list(
             db.scalars(
                 select(ClassroomAnswer)

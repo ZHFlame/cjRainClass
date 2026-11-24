@@ -9,8 +9,9 @@ from sqlalchemy import or_, select
 from app.config import get_settings
 from app.core.crypto import get_cipher
 from app.db.base import utcnow
-from app.db.models import Account
+from app.db.models import Account, User
 from app.db.session import SessionLocal
+from app.services.account_access import account_authorization_error
 from app.services.accounts import AccountService
 from app.services.locks import account_lock
 from app.services.notifications import notify_user
@@ -22,7 +23,7 @@ log = logging.getLogger("rainclass.inspector")
 def inspect_accounts_once(limit: int | None = None) -> dict[str, int]:
     """巡检一批到期账号：只在 Cookie 真失效时标记 expired 并通知。"""
     settings = get_settings()
-    stats = {"checked": 0, "valid": 0, "expired": 0, "errors": 0}
+    stats = {"checked": 0, "valid": 0, "expired": 0, "unauthorized": 0, "errors": 0}
     if not settings.inspect_enabled:
         return stats
 
@@ -81,8 +82,33 @@ def inspect_accounts_once(limit: int | None = None) -> dict[str, int]:
                         except Exception as exc:  # noqa: BLE001
                             log.warning("巡检 Cookie 回写失败 account_id=%s: %s", account.id, exc)
                         AccountService(db, cipher).update_profile(account, info)
-                        stats["valid"] += 1
-                        log.info("巡检账号有效 account_id=%s", account.id)
+                        user = db.get(User, account.user_id)
+                        message = (
+                            account_authorization_error(user, account)
+                            if user is not None
+                            else "登录用户不存在"
+                        )
+                        if message:
+                            account.status = "unauthorized"
+                            db.commit()
+                            notify_user(
+                                db,
+                                account.user_id,
+                                type="account_unauthorized",
+                                title="雨课堂账号未授权",
+                                body=f"账号「{account.name}」{message}，已暂停使用。",
+                                url="/accounts",
+                                related_account_id=account.id,
+                            )
+                            stats["unauthorized"] += 1
+                            log.info(
+                                "巡检发现未授权账号 account_id=%s: %s",
+                                account.id,
+                                message,
+                            )
+                        else:
+                            stats["valid"] += 1
+                            log.info("巡检账号有效 account_id=%s", account.id)
                     else:
                         account.status = "expired"
                         db.commit()

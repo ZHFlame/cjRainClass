@@ -68,7 +68,8 @@ def send_web_push(subscription: dict, payload: dict) -> None:
         vapid_private_key=str(keys.private_key_path),
         vapid_claims={"sub": keys.subject},
         timeout=10,
-        ttl=3600,
+        ttl=86400,
+        headers={"Urgency": "high"},
     )
 
 

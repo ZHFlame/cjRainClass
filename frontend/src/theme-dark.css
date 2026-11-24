@@ -34,6 +34,13 @@
   border-bottom-color: var(--line);
 }
 
+@media (max-width: 860px) {
+  [data-theme="dark"] .topbar {
+    background: var(--bg);
+    border-bottom-color: transparent;
+  }
+}
+
 [data-theme="dark"] .nav-link {
   color: #b6c2d4;
 }
@@ -286,8 +293,9 @@
 }
 
 [data-theme="dark"] .mobile-nav {
-  background: rgba(9, 13, 21, 0.94);
-  border-top-color: var(--line);
+  background: rgba(22, 32, 47, 0.92);
+  border-color: var(--line);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
 }
 
 [data-theme="dark"] .mobile-nav-link {
@@ -295,8 +303,8 @@
 }
 
 [data-theme="dark"] .mobile-nav-link.active {
-  color: var(--primary-strong);
-  background: var(--primary-soft);
+  color: #08101c;
+  background: var(--primary);
 }
 
 [data-theme="dark"] .offline-banner {

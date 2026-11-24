@@ -9,7 +9,9 @@ import {
   disablePush,
   enablePush,
   getPushState,
+  isIosDevice,
   isPushSupported,
+  isStandalonePwa,
   sendTestPush,
   syncPushSubscription,
 } from "../lib/push";
@@ -25,6 +27,7 @@ export function SettingsPage({ me }: SettingsPageProps) {
     supported: false,
     permission: "default" as NotificationPermission,
     subscribed: false,
+    standalone: false,
   });
   const [pushBusy, setPushBusy] = useState(false);
 
@@ -244,8 +247,13 @@ export function SettingsPage({ me }: SettingsPageProps) {
             <p className="muted small">通知权限已被拒绝，请在浏览器站点设置中允许通知后刷新页面。</p>
           ) : (
             <div className="push-row">
+              {isIosDevice() && !isStandalonePwa() ? (
+                <div className="alert alert-warning">
+                  iPhone/iPad 必须先把 RainClass 添加到主屏幕，再从桌面图标打开；Safari 标签页关闭后无法接收推送。
+                </div>
+              ) : null}
               <p className="muted small">
-                开启后，账号 Cookie 失效和课堂新题发布会推送提醒；进入课堂后请保持页面在线。PWA 重启后会自动恢复订阅。需要 HTTPS；iPhone 需要先把应用安装到主屏幕。
+                开启后，巡课结果、账号失效、课堂新题等事件会推送提醒。巡课和账号通知可在应用关闭后送达；课堂新题需要进入课堂并保持监听。PWA 重启或订阅轮换后会自动恢复，无需反复开启。
               </p>
               <div className="push-actions">
                 {pushState.subscribed ? (

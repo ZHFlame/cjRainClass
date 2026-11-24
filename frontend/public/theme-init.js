@@ -15,7 +15,7 @@
     document.documentElement.style.colorScheme = resolved;
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", resolved === "dark" ? "#090d15" : "#2456e6");
+      meta.setAttribute("content", resolved === "dark" ? "#090d15" : "#f3f5fb");
     }
   } catch (error) {
     document.documentElement.dataset.theme = "light";

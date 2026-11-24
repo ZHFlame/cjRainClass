@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.core.crypto import CookieCipher, CookieCipherError
 from app.db.base import utcnow
-from app.db.models import Account
+from app.db.models import Account, User
+from app.services.account_access import authorization_error_for_number
 from app.services.avatars import normalize_avatar_url
 
 
@@ -61,21 +62,24 @@ class AccountService:
         )
 
     def save_login(
-        self, user_id: int, info: dict[str, Any], cookies: dict[str, Any]
+        self, user: User, info: dict[str, Any], cookies: dict[str, Any]
     ) -> Account:
         ykt_uid, name, school_number, school, avatar_url = _account_fields(info)
         if not ykt_uid:
             raise ValueError("登录信息里缺少用户 ID，无法保存账号")
         if not cookies:
             raise ValueError("登录成功但没有拿到 Cookie")
+        error = authorization_error_for_number(user, school_number)
+        if error:
+            raise PermissionError(error)
 
         account = self.db.scalar(
             select(Account).where(
-                Account.user_id == user_id, Account.ykt_uid == ykt_uid
+                Account.user_id == user.id, Account.ykt_uid == ykt_uid
             )
         )
         if account is None:
-            account = Account(user_id=user_id, ykt_uid=ykt_uid)
+            account = Account(user_id=user.id, ykt_uid=ykt_uid)
             self.db.add(account)
 
         account.name = name
@@ -94,7 +98,8 @@ class AccountService:
         if ykt_uid:
             account.ykt_uid = ykt_uid
         account.name = name
-        account.school_number = school_number
+        # 上游偶发不返回学号时保留已知值，避免把已校验账号误判为未授权。
+        account.school_number = school_number or account.school_number
         account.school = school
         if avatar_url:
             account.avatar_url = avatar_url

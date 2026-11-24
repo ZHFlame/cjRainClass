@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.errors import ykt_http_error
+from app.api.guards import ensure_account_authorized
 from app.config import get_settings
 from app.core.crypto import CookieCipherError, get_cipher
 from app.db.models import User
@@ -31,6 +32,7 @@ def on_lessons(
     account = service.get_owned(user.id, account_id)
     if account is None:
         raise HTTPException(status_code=404, detail="账号不存在")
+    ensure_account_authorized(user, account)
 
     with account_lock(account.id):
         try:

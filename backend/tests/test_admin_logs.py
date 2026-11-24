@@ -26,6 +26,7 @@ def _seed_activity(user_id: int) -> None:
             user_id=user_id,
             ykt_uid="ykt-1001",
             name="雨课堂张三",
+            school_number="20260001",
             cookies_enc=cipher.encrypt({"sessionid": "x"}),
             status="active",
         )
@@ -149,3 +150,17 @@ def test_admin_logs_include_auth_actions_and_reject_non_admin(client: TestClient
     failed = next(item for item in response.json() if item["action"] == "auth.login_failed")
     assert failed["status"] == "danger"
     assert failed["user_id"] == user["id"]
+
+
+def test_empty_plan_log_is_displayed_as_info(client: TestClient) -> None:
+    setup_admin(client)
+    record_audit(
+        user_id=1,
+        action="plan.run",
+        message="8 点巡课：当前没有进行中的课堂",
+        status="warning",
+    )
+    response = client.get("/api/admin/logs?kind=audit")
+    assert response.status_code == 200
+    item = next(row for row in response.json() if row["action"] == "plan.run")
+    assert item["status"] == "info"

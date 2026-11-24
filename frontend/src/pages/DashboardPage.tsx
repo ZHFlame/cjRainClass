@@ -147,12 +147,21 @@ export function DashboardPage() {
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
+    if (selectedAccount && !selectedAccount.authorized) {
+      setClassrooms([]);
+      return;
+    }
     if (selectedId) loadLessons(selectedId);
     else setClassrooms([]);
-  }, [selectedId, loadLessons]);
+  }, [selectedId, selectedAccount, loadLessons]);
 
   useEffect(() => {
-    if (!selectedId || !selectedAccount || selectedAccount.status !== "active") {
+    if (
+      !selectedId ||
+      !selectedAccount ||
+      selectedAccount.status !== "active" ||
+      !selectedAccount.authorized
+    ) {
       return;
     }
     const tick = () => {
@@ -276,7 +285,11 @@ export function DashboardPage() {
                   className={`account-chip${account.id === selectedId ? " active" : ""}`}
                   onClick={() => setSelectedId(account.id)}
                 >
-                  <span className={`status-dot ${account.status}`} />
+                  <span
+                    className={`status-dot ${
+                      account.authorized ? account.status : "unauthorized"
+                    }`}
+                  />
                   <AccountAvatar account={account} />
                   <span>{account.name}</span>
                   {account.school_number ? <small>{account.school_number}</small> : null}
@@ -285,7 +298,14 @@ export function DashboardPage() {
             </div>
           </section>
 
-          {selectedAccount && selectedAccount.status !== "active" ? (
+          {selectedAccount && !selectedAccount.authorized ? (
+            <div className="alert alert-danger">
+              该雨课堂账号未授权：{selectedAccount.authorization_message || "学号与当前登录账号不匹配"}。
+              请到
+              <Link to="/accounts"> 账号页 </Link>
+              删除后重新扫码，或校验账号信息。
+            </div>
+          ) : selectedAccount && selectedAccount.status !== "active" ? (
             <div className="alert alert-warning">
               该账号的雨课堂登录态已失效，请到
               <Link to="/accounts"> 账号页 </Link>

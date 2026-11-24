@@ -63,8 +63,7 @@ export function Layout({ me, onLogout, children }: LayoutProps) {
       ) : null}
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand">
-            <span className="brand-mark">R</span>
+          <div className="brand" aria-label="RainClass">
             <span className="brand-text">
               <strong>RainClass</strong>
             </span>
