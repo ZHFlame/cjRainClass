@@ -5,6 +5,7 @@ import { useToast } from "../components/Toast";
 import { ShieldIcon } from "../components/Icons";
 import { PwaInstallGuide } from "../components/PwaInstallGuide";
 import { useTheme, type Theme } from "../lib/theme";
+import { CHANGELOG } from "../lib/changelog";
 import {
   disablePush,
   enablePush,
@@ -326,12 +327,33 @@ export function SettingsPage({ me }: SettingsPageProps) {
             <ShieldIcon size={18} />
           </div>
           <ul className="plain-list">
-            <li>雨课堂 Cookie 使用 Fernet 加密后存入 SQLite，接口不会返回 Cookie。</li>
-            <li>管理员密码使用 Argon2id 哈希，登录失败有单进程限流。</li>
-            <li>所有修改操作都需要会话内的 CSRF Token；默认只监听 127.0.0.1。</li>
-            <li>巡课计划需要用户主动加入，只处理本人绑定的账号；动态二维码和位置签到仍需手动处理。</li>
+            <li>雨课堂 Cookie 使用 Fernet 加密后存入数据库，接口不会返回 Cookie。</li>
+            <li>巡课计划需要主动加入，只处理本人绑定的账号；无法进行位置签到。</li>
             <li>请自行确认使用方式符合学校规定与雨课堂用户协议；账号风险由使用者承担。</li>
           </ul>
+        </section>
+
+        <section className="card settings-card full">
+          <div className="card-head">
+            <h2>更新日志</h2>
+            <span className="badge badge-info">最近更新</span>
+          </div>
+          <div className="stack">
+            {CHANGELOG.map((entry) => (
+              <div key={`${entry.date}-${entry.title}`}>
+                <p className="small muted">
+                  <span className="mono">{entry.date}</span>
+                  {" · "}
+                  {entry.title}
+                </p>
+                <ul className="plain-list">
+                  {entry.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </section>
       </div>
     </div>

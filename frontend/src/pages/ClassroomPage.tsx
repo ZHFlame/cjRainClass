@@ -10,6 +10,7 @@ import {
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import type {
+  ClassroomPresentation,
   ClassroomProblem,
   ClassroomSlide,
   ClassroomSnapshot,
@@ -35,6 +36,11 @@ import {
   type ProblemDraft,
 } from "../lib/classroomDraft";
 import { ClassroomTelemetry } from "../lib/classroomTelemetry";
+import {
+  isTwoColumnLayout,
+  optionText,
+  orderOptionsByPosition,
+} from "../lib/classroomOptions";
 
 const TYPE_LABELS: Record<number, string> = {
   1: "单选题",
@@ -191,6 +197,11 @@ export function ClassroomPage() {
   const [refreshingPpt, setRefreshingPpt] = useState(false);
   const [viewMode, setViewMode] = useState<"slides" | "answer">("slides");
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [activePresentationId, setActivePresentationId] = useState("");
+  const [extraPresentations, setExtraPresentations] = useState<
+    Record<string, ClassroomPresentation>
+  >({});
+  const [loadingPresentation, setLoadingPresentation] = useState(false);
 
   const [drafts, setDrafts] = useState<Record<string, ProblemDraft>>(() =>
     loadDrafts(Number(accountId), lessonId || ""),
@@ -199,10 +210,8 @@ export function ClassroomPage() {
   const [lastActiveProblemId, setLastActiveProblemId] = useState<string | null>(null);
   const [answer, setAnswer] = useState<string[]>([]);
   const [textAnswer, setTextAnswer] = useState("");
-  const [editingSubmitted, setEditingSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [latePrompt, setLatePrompt] = useState(false);
-  const [resubmitPrompt, setResubmitPrompt] = useState(false);
   const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   const [localSubmitted, setLocalSubmitted] = useState<Record<string, { late: boolean; success: boolean; at: string; attempt: number; answer: string | string[]; message?: string }>>({});
   const [newProblemId, setNewProblemId] = useState<string | null>(null);
@@ -250,6 +259,11 @@ export function ClassroomPage() {
     snapshotRef.current = data;
     setSnapshot(data);
     serverOffsetRef.current = data.server_time_ms - Date.now();
+    if (data.presentation_id) {
+      setActivePresentationId((current) =>
+        followRef.current || !current ? data.presentation_id : current,
+      );
+    }
     if (data.slide_index > 0) {
       if (followRef.current) {
         setViewIndex(data.slide_index);
@@ -329,12 +343,13 @@ export function ClassroomPage() {
     setDrafts(loadDrafts(account, lesson));
     setAnswer([]);
     setTextAnswer("");
-    setEditingSubmitted(false);
     setLocalSubmitted({});
     setNewProblemId(null);
     setViewMode("slides");
     setPreviewImage(null);
     setPendingSubmission(null);
+    setActivePresentationId("");
+    setExtraPresentations({});
     setConnectionMode("joining");
     setLoading(true);
     void join(21);
@@ -506,11 +521,91 @@ export function ClassroomPage() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [connectionMode, fetchState, logTrace]);
 
-  const slides = snapshot?.slides ?? [];
+  const presentations = useMemo(() => {
+    const merged = new Map<string, ClassroomPresentation>();
+    for (const presentation of snapshot?.presentations ?? []) {
+      merged.set(presentation.id, presentation);
+    }
+    for (const [id, presentation] of Object.entries(extraPresentations)) {
+      merged.set(id, presentation);
+    }
+    return [...merged.values()];
+  }, [extraPresentations, snapshot?.presentations]);
+
+  const activePresentation = presentations.find(
+    (presentation) => presentation.id === activePresentationId,
+  ) ?? presentations.find((presentation) => presentation.active)
+    ?? presentations[0]
+    ?? null;
+  const slides = activePresentation?.slides?.length
+    ? activePresentation.slides
+    : activePresentation?.id === snapshot?.presentation_id
+      ? snapshot?.slides ?? []
+      : [];
   const currentSlide = slides.find((slide) => slide.index === viewIndex) ?? slides[0] ?? null;
   const currentIndex = slides.findIndex((slide) => slide.index === currentSlide?.index);
-  const teacherIndex = snapshot?.slide_index ?? 0;
+  const teacherIndex = activePresentation?.id === snapshot?.presentation_id
+    ? snapshot?.slide_index ?? 0
+    : 0;
+  const viewingOtherPresentation = Boolean(
+    snapshot?.presentation_id
+      && activePresentation?.id
+      && activePresentation.id !== snapshot.presentation_id,
+  );
   const notFollowing = !follow && teacherIndex > 0 && currentSlide?.index !== teacherIndex;
+
+  useEffect(() => {
+    if (!snapshot || !activePresentationId) return;
+    const presentation = presentations.find(
+      (item) => item.id === activePresentationId,
+    );
+    if (!presentation || presentation.loaded) return;
+    let cancelled = false;
+    setLoadingPresentation(true);
+    api
+      .get<ClassroomPresentation>(
+        `/api/accounts/${account}/lessons/${lesson}/classroom/presentations/${encodeURIComponent(activePresentationId)}`,
+      )
+      .then((data) => {
+        if (cancelled) return;
+        setExtraPresentations((current) => ({
+          ...current,
+          [data.id]: { ...data, active: false },
+        }));
+        if (data.slides.length > 0) setViewIndex(data.slides[0].index);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast(errorMessage(err, "加载课件失败"), "error");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPresentation(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, activePresentationId, lesson, presentations, snapshot, toast]);
+
+  useEffect(() => {
+    if (!activePresentationId) return;
+    if (
+      activePresentationId === snapshot?.presentation_id
+      && followRef.current
+      && (snapshot?.slide_index ?? 0) > 0
+    ) {
+      setViewIndex(snapshot?.slide_index ?? 1);
+      return;
+    }
+    if (slides.length > 0 && !slides.some((slide) => slide.index === viewIndex)) {
+      setViewIndex(slides[0].index);
+    }
+  }, [
+    activePresentationId,
+    slides,
+    snapshot?.presentation_id,
+    snapshot?.slide_index,
+    viewIndex,
+  ]);
 
   const goToSlide = useCallback((slide: ClassroomSlide) => {
     setFollowing(false);
@@ -523,7 +618,6 @@ export function ClassroomPage() {
         event.target instanceof HTMLInputElement ||
         event.target instanceof HTMLTextAreaElement ||
         latePrompt ||
-        resubmitPrompt ||
         dynamicPrompt ||
         previewImage
       ) {
@@ -534,7 +628,7 @@ export function ClassroomPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [currentSlide?.index, dynamicPrompt, latePrompt, previewImage, resubmitPrompt, slides.length]);
+  }, [currentSlide?.index, dynamicPrompt, latePrompt, previewImage, slides.length]);
 
   const problemMap = useMemo(() => {
     const map = new Map<string, ClassroomProblem>();
@@ -580,8 +674,14 @@ export function ClassroomPage() {
     ? problemMap.get(lastActiveProblemId) ?? null
     : null;
   const active = focusedProblem ?? snapshot?.active_problem ?? lastActiveProblem;
+  const currentPresentation = presentations.find(
+    (presentation) => presentation.id === snapshot?.presentation_id,
+  ) ?? activePresentation;
+  const answerPresentation = active?.presentation_id
+    ? presentations.find((presentation) => presentation.id === active.presentation_id) ?? null
+    : currentPresentation;
   const answerSlide = active?.slide_index
-    ? slides.find((slide) => slide.index === active.slide_index) ?? null
+    ? answerPresentation?.slides.find((slide) => slide.index === active.slide_index) ?? null
     : null;
   const activeSubmitted = active
     ? localSubmitted[active.problemId] ?? active.submitted ?? null
@@ -595,14 +695,32 @@ export function ClassroomPage() {
     Boolean(active) &&
     active?.published !== false &&
     [1, 2, 3, 4, 5].includes(active?.problemType ?? 0);
+  const orderedOptions = useMemo(
+    () => orderOptionsByPosition(active?.options ?? []),
+    [active?.options],
+  );
+  const twoColumnOptions = useMemo(
+    () => isTwoColumnLayout(active?.options ?? []),
+    [active?.options],
+  );
+  const optionsReordered = useMemo(
+    () =>
+      active?.options != null
+      && orderedOptions.length === active.options.length
+      && orderedOptions.some((option, index) => option.key !== active.options[index]?.key),
+    [active?.options, orderedOptions],
+  );
+  const selectedAnswerSummary = useMemo(() => {
+    if (!active || ![1, 2, 3].includes(active.problemType)) return "";
+    return orderedOptions
+      .filter((option) => answer.includes(option.key))
+      .map((option) => `${option.key}. ${optionText(option)}`)
+      .join("；");
+  }, [active, answer, orderedOptions]);
   const formLocked =
-    !canAnswer ||
-    busy ||
-    Boolean(snapshot?.lesson_finished) ||
-    (Boolean(activeSubmitted) && !editingSubmitted);
-  const showSubmit =
-    canAnswer &&
-    (!activeSubmitted || editingSubmitted || Boolean(activeDraft));
+    !canAnswer || busy || Boolean(snapshot?.lesson_finished) || Boolean(activeSubmitted);
+  // 同一道题只允许提交一次：提交成功后隐藏所有修改/再次提交入口。
+  const showSubmit = canAnswer && !activeSubmitted;
 
   useEffect(() => {
     if (focusedProblemId && !problemMap.has(focusedProblemId)) {
@@ -630,11 +748,12 @@ export function ClassroomPage() {
     }
     if (activeProblemIdRef.current === active.problemId) return;
     activeProblemIdRef.current = active.problemId;
-    const draft = draftsRef.current[active.problemId];
+    const submittedAnswer = answerFromAttempt(active, localSubmitted[active.problemId]);
+    // 已提交的题目以服务端答案为准，不再恢复本地草稿，避免展示成可修改状态。
+    const draft = submittedAnswer ? undefined : draftsRef.current[active.problemId];
     if (draft) {
       setAnswer(draft.choice);
       setTextAnswer(draft.text);
-      setEditingSubmitted(true);
       logTrace("draft_restore", {
         problem_id: active.problemId,
         problem_type: active.problemType,
@@ -642,7 +761,6 @@ export function ClassroomPage() {
         text_len: draft.text.length,
       });
     } else {
-      const submittedAnswer = answerFromAttempt(active, localSubmitted[active.problemId]);
       if (Array.isArray(submittedAnswer)) {
         setAnswer(submittedAnswer);
         setTextAnswer("");
@@ -656,7 +774,6 @@ export function ClassroomPage() {
         setAnswer([]);
         setTextAnswer("");
       }
-      setEditingSubmitted(!activeSubmitted);
     }
   }, [active?.problemId]);
 
@@ -723,6 +840,39 @@ export function ClassroomPage() {
   }, [currentIndex, slides]);
 
   useEffect(() => {
+    if (!answerSlide) return;
+    const image = new Image();
+    image.src = answerSlide.image_url;
+  }, [answerSlide?.image_url]);
+
+  useEffect(() => {
+    const presentationId = active?.presentation_id;
+    if (!presentationId || !snapshot || presentationId === snapshot.presentation_id) {
+      return;
+    }
+    const presentation = presentations.find((item) => item.id === presentationId);
+    if (!presentation || presentation.loaded) return;
+    let cancelled = false;
+    api
+      .get<ClassroomPresentation>(
+        `/api/accounts/${account}/lessons/${lesson}/classroom/presentations/${encodeURIComponent(presentationId)}`,
+      )
+      .then((data) => {
+        if (cancelled) return;
+        setExtraPresentations((current) => ({
+          ...current,
+          [data.id]: { ...data, active: false },
+        }));
+      })
+      .catch(() => {
+        // 题目所在课件加载失败时保留当前界面，用户仍可通过课件选择重试。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, active?.presentation_id, lesson, presentations, snapshot]);
+
+  useEffect(() => {
     setImageError(false);
     setImageRetry(0);
   }, [currentSlide?.image_url]);
@@ -748,7 +898,24 @@ export function ClassroomPage() {
 
   function followTeacher() {
     setFollowing(true);
-    if (teacherIndex > 0) setViewIndex(teacherIndex);
+    if (snapshot?.presentation_id) {
+      setActivePresentationId(snapshot.presentation_id);
+    }
+    if (snapshot?.slide_index) setViewIndex(snapshot.slide_index);
+  }
+
+  function selectPresentation(presentationId: string) {
+    setActivePresentationId(presentationId);
+    const presentation = presentations.find((item) => item.id === presentationId);
+    const isCurrent = presentationId === snapshot?.presentation_id;
+    setFollowing(isCurrent);
+    if (isCurrent && snapshot?.slide_index) {
+      setViewIndex(snapshot.slide_index);
+      return;
+    }
+    if (presentation?.slides.length) {
+      setViewIndex(presentation.slides[0].index);
+    }
   }
 
   function jumpToPage() {
@@ -796,11 +963,9 @@ export function ClassroomPage() {
         setAnswer(active.problemType === 4 ? Array(Math.max(1, active.blanks.length)).fill("") : []);
         setTextAnswer("");
       }
-      setEditingSubmitted(false);
     } else {
       setAnswer(active.problemType === 4 ? Array(Math.max(1, active.blanks.length)).fill("") : []);
       setTextAnswer("");
-      setEditingSubmitted(true);
     }
   }
 
@@ -813,10 +978,6 @@ export function ClassroomPage() {
     });
     setFocusedProblemId(problem.problemId);
     setNewProblemId(null);
-    const submitted = localSubmitted[problem.problemId] ?? problem.submitted;
-    setEditingSubmitted(
-      Boolean(draftsRef.current[problem.problemId]) || !submitted,
-    );
     setViewMode("answer");
   }
 
@@ -852,7 +1013,6 @@ export function ClassroomPage() {
     busyRef.current = true;
     setBusy(true);
     setLatePrompt(false);
-    setResubmitPrompt(false);
     logTrace("submit_start", {
       problem_id: pending.problemId,
       problem_type: pending.problemType,
@@ -886,7 +1046,6 @@ export function ClassroomPage() {
       const nextDrafts = removeDraft(account, lesson, pending.problemId);
       draftsRef.current = nextDrafts;
       setDrafts(nextDrafts);
-      setEditingSubmitted(false);
       setPendingSubmission(null);
       logTrace("submit_success", {
         problem_id: pending.problemId,
@@ -924,30 +1083,19 @@ export function ClassroomPage() {
   }
 
   function requestSubmit() {
+    if (activeSubmitted) {
+      toast("这道题已经提交过，不能修改答案", "info");
+      return;
+    }
     const pending = buildPendingSubmission();
     if (!pending) return;
     setPendingSubmission(pending);
-    if (activeSubmitted) {
-      logTrace("resubmit_prompt", { problem_id: pending.problemId, late: pending.late });
-      setResubmitPrompt(true);
-      return;
-    }
     if (pending.late) {
       logTrace("late_prompt", { problem_id: pending.problemId });
       setLatePrompt(true);
       return;
     }
     void doSubmit(pending);
-  }
-
-  function confirmResubmit() {
-    setResubmitPrompt(false);
-    if (!pendingSubmission) return;
-    if (pendingSubmission.late) {
-      setLatePrompt(true);
-      return;
-    }
-    void doSubmit(pendingSubmission);
   }
 
   function confirmLate() {
@@ -958,6 +1106,17 @@ export function ClassroomPage() {
   async function refreshPpt() {
     setRefreshingPpt(true);
     try {
+      if (viewingOtherPresentation && activePresentationId) {
+        const data = await api.get<ClassroomPresentation>(
+          `/api/accounts/${account}/lessons/${lesson}/classroom/presentations/${encodeURIComponent(activePresentationId)}`,
+        );
+        setExtraPresentations((current) => ({
+          ...current,
+          [data.id]: { ...data, active: false },
+        }));
+        toast("课件已重新加载", "success");
+        return;
+      }
       const data = await api.post<ClassroomSnapshot>(refreshUrl);
       applySnapshot(data);
       logTrace("ppt_refresh", { error: Boolean(data.error), slides: data.slides.length });
@@ -972,7 +1131,10 @@ export function ClassroomPage() {
   async function handleExport() {
     setExporting(true);
     try {
-      const response = await fetch(pdfUrl, { credentials: "include" });
+      const url = activePresentationId
+        ? `${pdfUrl}?p=${encodeURIComponent(activePresentationId)}`
+        : pdfUrl;
+      const response = await fetch(url, { credentials: "include" });
       if (!response.ok) {
         let message = "导出 PDF 失败";
         try {
@@ -984,14 +1146,17 @@ export function ClassroomPage() {
         throw new Error(message);
       }
       const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
+      const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.href = url;
-      link.download = `${snapshot?.course_name || "课堂"}.pdf`;
+      link.href = downloadUrl;
+      const exportName = activePresentation?.title
+        ? `${snapshot?.course_name || "课堂"}-${activePresentation.title}`
+        : snapshot?.course_name || "课堂";
+      link.download = `${exportName}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
     } catch (err) {
       toast(err instanceof Error ? err.message : "导出 PDF 失败", "error");
     } finally {
@@ -1073,6 +1238,12 @@ export function ClassroomPage() {
       <div className="problem-inbox-list">
         {problems.map((problem) => {
           const status = attemptStatus(problem, now, serverOffsetRef.current);
+          const presentation = presentations.find(
+            (item) => item.id === problem.presentation_id,
+          );
+          const sourceSlide = presentation?.slides.find(
+            (slide) => slide.index === problem.slide_index,
+          );
           return (
             <button
               key={problem.problemId}
@@ -1086,7 +1257,10 @@ export function ClassroomPage() {
                   {problem.slide_index ? ` · 第 ${problem.slide_index} 页` : ""}
                 </span>
                 <span className="problem-inbox-body">
-                  {problem.body.replace(/<[^>]+>/g, " ").slice(0, 52) || "图片题"}
+                  {problem.body.replace(/<[^>]+>/g, " ").slice(0, 52)
+                    || (sourceSlide
+                      ? `课件第 ${sourceSlide.index} 页 · 点击查看`
+                      : "题干在课件中 · 点击查看")}
                 </span>
               </span>
               <span className={`badge badge-${status.tone} problem-inbox-status`}>
@@ -1114,15 +1288,9 @@ export function ClassroomPage() {
               {classroomName || "雨课堂课堂"}
               {snapshot ? ` · ${publishedProblems.length} 道已发布题` : ""}
             </p>
-            {snapshot ? (
-              <span className={`badge badge-${checkinTone} checkin-note`} title={snapshot.checkin?.error_message || ""}>
-                {checkinLabel}
-              </span>
-            ) : null}
           </div>
         </div>
         <div className="classroom-head-actions">
-          <span className={`badge badge-${statusTone}`}>{statusLabel}</span>
           <button
             className="btn btn-ghost btn-small"
             onClick={() => void fetchState()}
@@ -1150,6 +1318,22 @@ export function ClassroomPage() {
           </button>
         </div>
       </div>
+
+      {snapshot ? (
+        <div className="classroom-status-bar">
+          <span
+            className={`badge badge-${checkinTone} checkin-note`}
+            title={snapshot.checkin?.error_message || ""}
+          >
+            {checkinLabel}
+          </span>
+          <span className={`badge badge-${statusTone}`}>{statusLabel}</span>
+          <span className="muted small classroom-status-meta">
+            {publishedProblems.length} 道已发布 · {slides.length} 页课件
+            {viewingOtherPresentation ? " · 正在查看历史课件" : ""}
+          </span>
+        </div>
+      ) : null}
 
       {snapshot?.error ? (
         <div className="alert alert-warning classroom-error">
@@ -1217,17 +1401,36 @@ export function ClassroomPage() {
           <div className={`classroom-grid${viewMode === "answer" ? " answer-mode" : ""}`}>
           <section className="card ppt-card">
             <div className="ppt-card-head">
-              <div>
-                <h2>{snapshot.presentation_title || "课堂 PPT"}</h2>
+              <div className="ppt-card-title">
+                <h2>{activePresentation?.title || snapshot.presentation_title || "课堂 PPT"}</h2>
                 <p className="muted small">
-                  {slides.length > 0
-                    ? `第 ${currentSlide?.index ?? 0} 页 · 共 ${slides.length} 页`
-                    : "等待 PPT 数据"}
+                  {loadingPresentation
+                    ? "正在加载课件…"
+                    : slides.length > 0
+                      ? `第 ${currentSlide?.index ?? 0} 页 · 共 ${slides.length} 页`
+                      : "等待 PPT 数据"}
                   {teacherIndex > 0 ? ` · 老师在第 ${teacherIndex} 页` : ""}
                 </p>
               </div>
               <div className="ppt-head-actions">
-                {notFollowing ? (
+                {presentations.length > 1 ? (
+                  <select
+                    className="input input-small ppt-select"
+                    value={activePresentationId}
+                    onChange={(event) => selectPresentation(event.target.value)}
+                    aria-label="选择课件"
+                  >
+                    {presentations.map((presentation, index) => (
+                      <option key={presentation.id} value={presentation.id}>
+                        {presentation.active
+                          ? "当前播放"
+                          : `课件 ${index + 1}`}
+                        {presentation.title ? ` · ${presentation.title}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+                {notFollowing || viewingOtherPresentation ? (
                   <button className="btn btn-ghost btn-small" onClick={followTeacher}>
                     跟随课堂
                   </button>
@@ -1413,6 +1616,9 @@ export function ClassroomPage() {
                     setViewMode("slides");
                     if (answerSlide) {
                       setFollowing(false);
+                      if (active?.presentation_id) {
+                        setActivePresentationId(active.presentation_id);
+                      }
                       setViewIndex(answerSlide.index);
                     }
                   }}
@@ -1524,17 +1730,49 @@ export function ClassroomPage() {
                   </div>
                 ) : null}
 
-                <RichText
-                  html={active.body || (answerSlide ? "本题题干在课件中，请结合下方课件页作答。" : "（题干为空，可能是一道图片题）")}
-                  className="problem-body"
-                  imageProxy={proxyImage}
-                  onImageClick={setPreviewImage}
-                />
+                {active.body ? (
+                  <RichText
+                    html={active.body}
+                    className="problem-body"
+                    imageProxy={proxyImage}
+                    onImageClick={setPreviewImage}
+                  />
+                ) : null}
 
                 {answerSlide ? (
-                  <figure className={`answer-slide${active.body ? " compact" : ""}`}>
+                  <figure
+                    className={`answer-slide${active.body ? " compact" : ""}${active.body ? "" : " lead"}`}
+                  >
                     <div className="answer-slide-image">
-                      <img src={answerSlide.image_url} alt={`第 ${answerSlide.index} 页课件`} loading="lazy" />
+                      <img
+                        src={answerSlide.image_url}
+                        alt={`第 ${answerSlide.index} 页课件`}
+                        loading="eager"
+                        decoding="async"
+                      />
+                      {answerPresentation
+                        ? orderedOptions
+                            .filter(
+                              (option) =>
+                                Number.isFinite(option.left)
+                                && Number.isFinite(option.top),
+                            )
+                            .map((option) => (
+                              <span
+                                key={`marker-${option.key}`}
+                                className="answer-option-key"
+                                style={{
+                                  left: `${Math.max(
+                                    0,
+                                    (Number(option.left) / (answerPresentation.width || 1)) * 100 - 2.4,
+                                  )}%`,
+                                  top: `${(Number(option.top) / (answerPresentation.height || 1)) * 100}%`,
+                                }}
+                              >
+                                {option.key}
+                              </span>
+                            ))
+                        : null}
                     </div>
                     <figcaption>
                       <span>题目所在课件 · 第 {answerSlide.index} 页</span>
@@ -1544,6 +1782,9 @@ export function ClassroomPage() {
                         onClick={() => {
                           setViewMode("slides");
                           setFollowing(false);
+                          if (active.presentation_id) {
+                            setActivePresentationId(active.presentation_id);
+                          }
                           setViewIndex(answerSlide.index);
                         }}
                       >
@@ -1570,8 +1811,9 @@ export function ClassroomPage() {
                 ) : null}
 
                 {[1, 2, 3].includes(active.problemType) ? (
-                  <div className="problem-options">
-                    {active.options.map((option) => {
+                  <>
+                    <div className={`problem-options${twoColumnOptions ? " options-grid" : ""}`}>
+                      {orderedOptions.map((option) => {
                       const selected = answer.includes(option.key);
                       return (
                         <button
@@ -1595,9 +1837,15 @@ export function ClassroomPage() {
                             <img className="option-image" src={proxyImage(option.image)} alt="" />
                           ) : null}
                         </button>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                    {optionsReordered ? (
+                      <p className="muted small options-order-note">
+                        选项已按课件中的实际位置排列，请以课件字母为准。
+                      </p>
+                    ) : null}
+                  </>
                 ) : null}
 
                 {active.problemType === 4 ? (
@@ -1650,14 +1898,12 @@ export function ClassroomPage() {
                   <p className="muted small">本题未设置倒计时。</p>
                 ) : null}
 
-                {activeSubmitted && !editingSubmitted ? (
-                  <button
-                    className="btn btn-ghost btn-block"
-                    onClick={() => setEditingSubmitted(true)}
-                    disabled={!canAnswer || Boolean(snapshot?.lesson_finished)}
-                  >
-                    修改答案
-                  </button>
+                {selectedAnswerSummary ? (
+                  <p className="selected-answer-summary">已选：{selectedAnswerSummary}</p>
+                ) : null}
+
+                {activeSubmitted ? (
+                  <p className="muted small problem-locked-note">本题答案已提交，不能修改。</p>
                 ) : null}
 
                 {showSubmit ? (
@@ -1667,15 +1913,7 @@ export function ClassroomPage() {
                     disabled={formLocked || !showSubmit}
                   >
                     {busy ? <span className="spinner small" /> : null}
-                    {busy
-                      ? "提交中…"
-                      : isLate
-                        ? activeSubmitted
-                          ? "再次补交"
-                          : "超时补交"
-                        : activeSubmitted
-                          ? "重新提交"
-                          : "提交答案"}
+                    {busy ? "提交中…" : isLate ? "超时补交" : "提交答案"}
                   </button>
                 ) : null}
                 {activeDraft ? (
@@ -1823,33 +2061,6 @@ export function ClassroomPage() {
         <p className="muted small">课堂结束后将不能再补交。</p>
       </Modal>
 
-      <Modal
-        open={resubmitPrompt}
-        title="重新提交"
-        onClose={() => {
-          setResubmitPrompt(false);
-          setPendingSubmission(null);
-        }}
-        footer={
-          <>
-            <button
-              className="btn btn-ghost"
-              onClick={() => {
-                setResubmitPrompt(false);
-                setPendingSubmission(null);
-              }}
-            >
-              取消
-            </button>
-            <button className="btn btn-primary" onClick={confirmResubmit} disabled={busy}>
-              继续提交
-            </button>
-          </>
-        }
-      >
-        <p className="dynamic-qr-text">这道题已经提交过，重新提交会覆盖上一次答案。</p>
-        <p className="muted small">如果只是修改草稿，可以先取消，内容仍会保存在本机。</p>
-      </Modal>
     </div>
   );
 }

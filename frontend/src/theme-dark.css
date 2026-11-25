@@ -293,9 +293,9 @@
 }
 
 [data-theme="dark"] .mobile-nav {
-  background: rgba(22, 32, 47, 0.92);
-  border-color: var(--line);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  background: rgba(22, 32, 47, 0.72);
+  border-color: rgba(148, 170, 200, 0.18);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
 }
 
 [data-theme="dark"] .mobile-nav-link {

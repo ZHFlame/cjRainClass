@@ -1345,9 +1345,17 @@ ul {
 }
 
 .modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
   padding: 14px 20px;
   border-top: 1px solid var(--line);
   background: var(--surface-2);
+}
+
+.modal-foot .btn {
+  min-width: 92px;
 }
 
 /* ---------- QR ---------- */
@@ -1802,6 +1810,16 @@ ul {
     padding-inline: 8px;
   }
 
+  .classroom-head-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .classroom-head-actions .btn {
+    flex: 1;
+    min-width: 0;
+  }
+
   .mobile-nav {
     position: fixed;
     left: 12px;
@@ -1812,18 +1830,19 @@ ul {
     justify-content: space-around;
     gap: 2px;
     padding: 6px;
-    background: rgba(255, 255, 255, 0.9);
-    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.72);
     border-radius: 22px;
-    box-shadow: 0 14px 40px rgba(17, 24, 39, 0.14);
-    backdrop-filter: blur(24px) saturate(1.5);
-    -webkit-backdrop-filter: blur(24px) saturate(1.5);
+    box-shadow: 0 14px 40px rgba(17, 24, 39, 0.16);
+    backdrop-filter: blur(28px) saturate(1.8);
+    -webkit-backdrop-filter: blur(28px) saturate(1.8);
   }
 
   .mobile-nav-link {
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 3px;
     padding: 7px 3px;
     border-radius: 16px;
@@ -1844,6 +1863,11 @@ ul {
     color: #fff;
     background: var(--primary);
     box-shadow: 0 6px 16px rgba(36, 86, 230, 0.28);
+  }
+
+  .mobile-nav-link svg {
+    flex-shrink: 0;
+    overflow: visible;
   }
 
   .notification-panel {
@@ -2054,6 +2078,29 @@ ul {
   flex-wrap: wrap;
 }
 
+.classroom-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.classroom-status-bar .checkin-note {
+  margin-top: 0;
+}
+
+.classroom-status-meta {
+  margin-left: auto;
+}
+
+.classroom-status-meta + * {
+  margin-left: 0;
+}
+
 .classroom-error {
   display: flex;
   align-items: center;
@@ -2071,7 +2118,7 @@ ul {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: max-content;
+  width: 100%;
   max-width: 100%;
   padding: 5px;
   border: 1px solid var(--line);
@@ -2080,8 +2127,10 @@ ul {
 }
 
 .classroom-tab {
+  flex: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   min-height: 38px;
   padding: 6px 16px;
@@ -2161,11 +2210,22 @@ ul {
 
 .ppt-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 16px 18px;
   border-bottom: 1px solid var(--line);
+}
+
+.ppt-card-title {
+  min-width: 0;
+}
+
+.ppt-select {
+  width: auto;
+  max-width: 240px;
+  min-height: 36px;
+  font-size: 12px;
 }
 
 .ppt-card-head h2 {
@@ -2322,9 +2382,10 @@ ul {
 
 .problem-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  width: 100%;
   padding: 18px;
   border-bottom: 1px solid var(--line);
 }
@@ -2343,6 +2404,7 @@ ul {
   justify-content: flex-end;
   gap: 7px;
   flex-wrap: wrap;
+  margin-left: auto;
 }
 
 .problem-content {
@@ -2367,6 +2429,31 @@ ul {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.problem-options.options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.options-order-note {
+  margin-top: 2px;
+}
+
+.selected-answer-summary {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.problem-locked-note {
+  margin-top: -4px;
 }
 
 .problem-option {
@@ -2523,6 +2610,40 @@ ul {
 @media (max-width: 560px) {
   .classroom-head {
     align-items: stretch;
+  }
+
+  .classroom-status-bar {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .classroom-status-meta {
+    width: 100%;
+    margin-left: 0;
+    order: 3;
+  }
+
+  .ppt-card-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ppt-head-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .ppt-select {
+    flex: 1;
+    max-width: none;
+  }
+
+  .modal-foot .btn {
+    flex: 1;
+  }
+
+  .problem-options.options-grid {
+    grid-template-columns: 1fr;
   }
 
   .classroom-head-main {
@@ -3076,10 +3197,29 @@ ul {
 }
 
 .answer-slide-image {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #0b0f16;
+}
+
+.answer-option-key {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
 .answer-slide.compact .answer-slide-image {

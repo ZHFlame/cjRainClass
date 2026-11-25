@@ -177,6 +177,11 @@ export interface ClassroomOption {
   key: string;
   value: string;
   image?: string | null;
+  /** 选项在课件中的视觉位置，用于还原两列 PPT 的阅读顺序。 */
+  left?: number | null;
+  top?: number | null;
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface ClassroomBlank {
@@ -211,6 +216,7 @@ export interface ClassroomProblem {
   late: boolean;
   extended_seconds: number;
   slide_index?: number | null;
+  presentation_id?: string | null;
   published?: boolean;
   submitted?: ClassroomAttempt | null;
   last_attempt?: ClassroomAttempt | null;
@@ -225,6 +231,18 @@ export interface ClassroomEvent {
   limit: number | null;
   problemId: string | null;
   presentationId: string | null;
+}
+
+export interface ClassroomPresentation {
+  id: string;
+  title: string;
+  active: boolean;
+  loaded: boolean;
+  width: number;
+  height: number;
+  slide_count: number;
+  revision: number;
+  slides: ClassroomSlide[];
 }
 
 export interface ClassroomSnapshot {
@@ -243,6 +261,8 @@ export interface ClassroomSnapshot {
   trace_enabled: boolean;
   presentation_id: string;
   presentation_title: string;
+  presentation_count: number;
+  presentations: ClassroomPresentation[];
   width: number;
   height: number;
   slide_index: number;

@@ -695,6 +695,18 @@ async def submit_classroom_answer(
                 status_code=409,
                 detail=_detail("NO_ACTIVE_PROBLEM", "当前没有可作答的题目"),
             )
+    # 服务端兜底：成功提交过的题目不允许再次修改/覆盖。
+    submitted = await asyncio.to_thread(
+        _submitted_map, user.id, account_id, lesson_id
+    )
+    if str(active.get("problemId")) in submitted:
+        raise HTTPException(
+            status_code=409,
+            detail=_detail(
+                "ALREADY_SUBMITTED",
+                "这道题已经提交过，不能修改答案",
+            ),
+        )
     result = _normalize_result(payload, active)
     deadline_ms = active.get("deadline_ms")
     late = bool(deadline_ms and int(time.time() * 1000) > int(deadline_ms))
@@ -772,6 +784,27 @@ async def submit_classroom_answer(
 
 
 @router.get(
+    "/api/accounts/{account_id}/lessons/{lesson_id}/classroom/presentations/{presentation_id}"
+)
+async def classroom_presentation(
+    account_id: int,
+    lesson_id: str,
+    presentation_id: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+) -> dict:
+    room = await _room_for_user(request, user, account_id, lesson_id)
+    data = await room.ensure_presentation(presentation_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="课件不存在或尚未加载")
+    room.touch()
+    payload = room.presentation_payload(presentation_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="课件不存在")
+    return payload
+
+
+@router.get(
     "/api/accounts/{account_id}/lessons/{lesson_id}/classroom/slides/{index}/image"
 )
 async def classroom_slide_image(
@@ -780,10 +813,15 @@ async def classroom_slide_image(
     index: int,
     request: Request,
     thumb: int = 0,
+    p: str | None = None,
     user: User = Depends(get_current_user),
 ) -> Response:
     room = await _room_for_user(request, user, account_id, lesson_id)
-    url = room.slide_image_url(index, thumb=bool(thumb))
+    if p:
+        data = await room.ensure_presentation(p)
+        if data is None:
+            raise HTTPException(status_code=404, detail="课件不存在或尚未加载")
+    url = room.slide_image_url(index, thumb=bool(thumb), presentation_id=p)
     if not url:
         raise HTTPException(status_code=404, detail="PPT 页面不存在")
     try:
@@ -809,6 +847,7 @@ async def export_classroom_pdf(
     account_id: int,
     lesson_id: str,
     request: Request,
+    p: str | None = None,
     user: User = Depends(get_current_user),
 ) -> Response:
     credentials = await asyncio.to_thread(
@@ -816,7 +855,11 @@ async def export_classroom_pdf(
     )
     room = await _manager(request).ensure(credentials)
     room.touch()
-    urls = room.slide_image_urls()
+    if p:
+        data = await room.ensure_presentation(p)
+        if data is None:
+            raise HTTPException(status_code=404, detail="课件不存在或尚未加载")
+    urls = room.slide_image_urls(p)
     if not urls:
         raise HTTPException(status_code=409, detail="PPT 尚未加载，请稍后再试")
     try:
@@ -827,7 +870,14 @@ async def export_classroom_pdf(
             status_code=502,
             detail=_detail(exc.code, str(exc)),
         ) from exc
-    name = re.sub(r"[^\w\u4e00-\u9fff.-]+", "_", room.credentials.course_name)
+    presentation_title = ""
+    payload = room.presentation_payload(p) if p else None
+    if payload:
+        presentation_title = str(payload.get("title") or "")
+    base_name = room.credentials.course_name or "课堂"
+    if presentation_title and presentation_title != base_name:
+        base_name = f"{base_name}-{presentation_title}"
+    name = re.sub(r"[^\w\u4e00-\u9fff.-]+", "_", base_name)
     name = (name or "课堂").strip("._")[:60] or "课堂"
     return Response(
         content=pdf,

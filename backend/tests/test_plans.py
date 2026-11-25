@@ -230,10 +230,15 @@ def test_auto_checkin_records_success(monkeypatch) -> None:
     monkeypatch.setattr(plans, "open_account_session", lambda *args: FakeAuth())
     monkeypatch.setattr(plans, "Lesson", FakeLesson)
     monkeypatch.setattr(plans, "persist_session_cookies", lambda *args, **kwargs: False)
+    sleeps: list[float] = []
+    monkeypatch.setattr(plans.time_module, "sleep", lambda value: sleeps.append(value))
 
     result = plans._process_account(user_id, account_id, plan_key="morning")
     assert result.checked == 1
     assert result.failed == 0
+    # 真正发起签到前等待了一个全局随机间隔（测试 settings 缺字段时默认 5-15s）。
+    assert len(sleeps) == 1
+    assert 5.0 <= sleeps[0] <= 15.0
 
     with SessionLocal() as db:
         record = db.scalar(select(CheckinRecord).where(CheckinRecord.account_id == account_id))
@@ -299,3 +304,222 @@ def test_empty_plan_run_is_not_warning(client, monkeypatch) -> None:
         assert row is not None
         detail = json.loads(row.detail)
         assert detail["status"] == "info"
+
+
+def _plan_settings(**overrides: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "checkin_source": 21,
+        "checkin_readback_enabled": False,
+        "plan_enabled": True,
+        "plan_grace_minutes": 90,
+        "plan_utc_offset_hours": 8,
+        # 固定为 5s，方便断言全局节流产生的等待时长。
+        "plan_account_delay_min_seconds": 5.0,
+        "plan_account_delay_max_seconds": 5.0,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _create_plan_user(username: str, *, accounts: int = 1) -> tuple[int, list[int]]:
+    cipher = get_cipher()
+    with SessionLocal() as db:
+        user = User(
+            username=username,
+            name=f"节流用户 {username}",
+            password_hash="x",
+            role="user",
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        account_ids: list[int] = []
+        for index in range(accounts):
+            account = Account(
+                user_id=user.id,
+                ykt_uid=f"{username}-a{index}",
+                name=f"节流账号 {username}-{index}",
+                # 账号必须与用户学号（username）一致才视为已授权。
+                school_number=username,
+                cookies_enc=cipher.encrypt({"sessionid": "x"}),
+                status="active",
+            )
+            db.add(account)
+            db.commit()
+            db.refresh(account)
+            account_ids.append(account.id)
+    return user.id, account_ids
+
+
+def _install_throttle_fakes(
+    monkeypatch,
+    events: list[tuple[str, object]],
+    *,
+    lessons_per_account: int = 1,
+) -> None:
+    """替换雨课堂网络层，并把 sleep 记录进 events（不产生真实等待）。"""
+
+    class FakeAuth:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+            self.trace = None
+
+        def export_cookies(self) -> dict[str, str]:
+            return {"sessionid": "x"}
+
+        def close(self) -> None:
+            return None
+
+    class FakeLesson:
+        source = 21
+        last_bearer_token = "bearer"
+        last_lesson_token = "lesson"
+
+        def __init__(self, auth: FakeAuth, source: int = 21) -> None:
+            self.auth = auth
+            self.source = source
+
+        def list_on_lessons(self) -> list[dict[str, str]]:
+            return [
+                {
+                    "lessonId": f"{self.auth.tag}-l{index}",
+                    "classroomId": f"{self.auth.tag}-c{index}",
+                    "courseName": "测试课程",
+                    "classroomName": "测试班级",
+                }
+                for index in range(lessons_per_account)
+            ]
+
+        def checkin_lesson(self, lesson_id: str) -> dict[str, str]:
+            events.append(("checkin", self.auth.tag))
+            return {"lessonToken": "lesson"}
+
+        def wait_attend_state(self, classroom_id, lesson_id, **kwargs):
+            return {"found": True, "attend": True}
+
+    monkeypatch.setattr(
+        plans,
+        "open_account_session",
+        lambda account, cipher, settings: FakeAuth(account.ykt_uid),
+    )
+    monkeypatch.setattr(plans, "Lesson", FakeLesson)
+    monkeypatch.setattr(plans, "persist_session_cookies", lambda *args, **kwargs: False)
+    monkeypatch.setattr(
+        plans.time_module,
+        "sleep",
+        lambda seconds: events.append(("sleep", seconds)),
+    )
+
+
+def test_global_throttle_spaces_checkins_across_users(
+    client: TestClient, monkeypatch
+) -> None:
+    user_a, accounts_a = _create_plan_user("throttle-a")
+    user_b, accounts_b = _create_plan_user("throttle-b")
+    target = plans.plan_target("morning", date(2026, 11, 23))
+    with SessionLocal() as db:
+        for user_id in (user_a, user_b):
+            db.add(
+                UserPlan(
+                    user_id=user_id,
+                    plan="morning",
+                    enabled=True,
+                    joined_at=target.astimezone(UTC) - timedelta(hours=1),
+                )
+            )
+        db.commit()
+
+    events: list[tuple[str, object]] = []
+    _install_throttle_fakes(monkeypatch, events)
+    monkeypatch.setattr(plans, "get_settings", lambda: _plan_settings())
+    monkeypatch.setattr(plans, "_notify_plan", lambda *args: None)
+
+    executed = plans.run_due_plans(now=target + timedelta(minutes=5))
+
+    assert {item["user_id"] for item in executed} == {user_a, user_b}
+    assert all(item["status"] == "success" for item in executed)
+    # 跨用户顺序执行时，每个签到请求前都有一个全局随机等待。
+    assert [kind for kind, _ in events] == ["sleep", "checkin", "sleep", "checkin"]
+    assert [value for kind, value in events if kind == "sleep"] == [5.0, 5.0]
+    checkin_tags = [value for kind, value in events if kind == "checkin"]
+    assert set(checkin_tags) == {"throttle-a-a0", "throttle-b-a0"}
+
+    with SessionLocal() as db:
+        records = list(
+            db.scalars(
+                select(CheckinRecord).where(
+                    CheckinRecord.account_id.in_(
+                        [accounts_a[0], accounts_b[0]]
+                    )
+                )
+            )
+        )
+    assert len(records) == 2
+    assert all(record.request_ok for record in records)
+
+
+def test_global_throttle_covers_same_user_accounts(client: TestClient, monkeypatch) -> None:
+    user_id, account_ids = _create_plan_user("throttle-multi", accounts=2)
+    events: list[tuple[str, object]] = []
+    _install_throttle_fakes(monkeypatch, events)
+
+    waits: list[tuple[int | None, bool]] = []
+    original_wait = plans._wait_before_checkin
+
+    def spy(settings, *, account_id=None, covered=False):
+        waits.append((account_id, covered))
+        return original_wait(settings, account_id=account_id, covered=covered)
+
+    monkeypatch.setattr(plans, "_wait_before_checkin", spy)
+    monkeypatch.setattr(plans, "get_settings", lambda: _plan_settings())
+
+    status, checked, skipped, failed, _message = plans._execute_plan(user_id, "morning")
+
+    assert (status, checked, skipped, failed) == ("success", 2, 0, 0)
+    # 同一用户的多个账号也全部经过全局节流入口；第二个账号的首次签到
+    # 由账号级随机等待覆盖，因此没有双重等待。
+    assert waits == [(account_ids[0], False), (account_ids[1], True)]
+    assert events == [
+        ("sleep", 5.0),
+        ("checkin", "throttle-multi-a0"),
+        ("sleep", 5.0),
+        ("checkin", "throttle-multi-a1"),
+    ]
+
+
+def test_global_throttle_waits_only_before_checkin(
+    client: TestClient, monkeypatch
+) -> None:
+    user_id, account_ids = _create_plan_user("throttle-empty")
+    events: list[tuple[str, object]] = []
+    _install_throttle_fakes(monkeypatch, events, lessons_per_account=0)
+    monkeypatch.setattr(plans, "get_settings", lambda: _plan_settings())
+
+    result = plans._process_account(user_id, account_ids[0], plan_key="morning")
+
+    assert (result.checked, result.skipped, result.failed) == (0, 0, 0)
+    # 没有需要签到的课堂时不产生任何额外等待。
+    assert events == []
+
+
+def test_global_throttle_default_interval_and_covered(monkeypatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(plans.time_module, "sleep", lambda value: sleeps.append(value))
+
+    # 测试里的 SimpleNamespace 缺少延迟字段时使用 5-15s 默认值。
+    waited = plans._wait_before_checkin(SimpleNamespace(), account_id=1)
+    assert 5.0 <= waited <= 15.0
+    assert sleeps == [waited]
+
+    # 账号级等待已覆盖时不再重复等待。
+    assert plans._wait_before_checkin(SimpleNamespace(), account_id=2, covered=True) == 0.0
+    assert sleeps == [waited]
+
+    # 配置为 0 时不等待。
+    zero_settings = SimpleNamespace(
+        plan_account_delay_min_seconds=0.0,
+        plan_account_delay_max_seconds=0.0,
+    )
+    assert plans._wait_before_checkin(zero_settings, account_id=3) == 0.0
+    assert sleeps == [waited]

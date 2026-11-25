@@ -87,7 +87,7 @@ export function AccountsPage() {
           <p className="eyebrow">Accounts</p>
           <h1>雨课堂账号</h1>
           <p className="muted">
-            扫码添加账号；Cookie 会加密保存在本机，不会返回给浏览器。雨课堂账号的学号必须与当前登录学号一致。
+            扫码添加账号。雨课堂账号的学号必须与当前登录学号一致。
           </p>
         </div>
         <button className="btn btn-primary" onClick={() => setQrOpen(true)}>

@@ -99,6 +99,67 @@ def _inter_account_delay(settings: Any) -> float:
     return random.uniform(low, high) if high > 0 else 0.0
 
 
+class _GlobalCheckinThrottle:
+    """进程级全局签到节流器。
+
+    所有雨课堂账号（跨用户、同一用户多个账号、同一账号多个课堂）在真正发起
+    签到请求前都要经过这里：任意两次签到请求之间至少间隔
+    ``plan_account_delay_min_seconds`` 到 ``plan_account_delay_max_seconds``
+    之间的随机秒数，避免所有用户在同一时刻集中请求触发风控。
+
+    单进程 uvicorn 部署下由 module-level 单例 ``_checkin_throttle`` 提供；
+    锁保证后台巡课线程与直接调用并发时节流依然生效。多进程 / 多 worker
+    部署不在覆盖范围内。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+
+    def wait_before_checkin(
+        self,
+        settings: Any,
+        *,
+        account_id: int | None = None,
+        covered: bool = False,
+    ) -> float:
+        """发起签到前等待一个全局随机间隔，返回实际等待秒数。
+
+        ``covered=True`` 表示账号级随机等待（:meth:`wait_between_accounts`）
+        已经提供了本账号首次签到所需的间隔，此时不再重复等待，避免同一用户
+        多个账号时出现双重长等待。
+        """
+        if covered:
+            return 0.0
+        interval = _inter_account_delay(settings)
+        if interval <= 0:
+            return 0.0
+        log.info("全局签到节流 等待%.1fs account_id=%s", interval, account_id)
+        # 持锁 sleep：并发调用时也保证任意两个签到请求的发起时刻被随机间隔开。
+        with self._lock:
+            time_module.sleep(interval)
+        return interval
+
+    def wait_between_accounts(self, delay_seconds: float) -> None:
+        """账号级随机等待；与签到节流共用同一把锁串行执行。"""
+        if delay_seconds <= 0:
+            return
+        with self._lock:
+            time_module.sleep(delay_seconds)
+
+
+# 进程级单例：所有巡课任务（run_due_plans 顺序处理的所有用户）共享同一节奏。
+_checkin_throttle = _GlobalCheckinThrottle()
+
+
+def _wait_before_checkin(
+    settings: Any, *, account_id: int | None, covered: bool = False
+) -> float:
+    """签到前统一入口：任何账号的签到请求都必须经过全局节流器。"""
+    return _checkin_throttle.wait_before_checkin(
+        settings, account_id=account_id, covered=covered
+    )
+
+
 class AccountPlanResult:
     def __init__(self) -> None:
         self.checked = 0
@@ -107,10 +168,18 @@ class AccountPlanResult:
         self.notes: list[str] = []
 
 
-def _process_account(user_id: int, account_id: int, *, plan_key: str) -> AccountPlanResult:
+def _process_account(
+    user_id: int,
+    account_id: int,
+    *,
+    plan_key: str,
+    account_paced: bool = False,
+) -> AccountPlanResult:
     result = AccountPlanResult()
     settings = get_settings()
     cipher = get_cipher()
+    # 账号级随机等待可能已经覆盖本账号第一次签到前的全局间隔。
+    first_checkin_covered = account_paced
 
     with SessionLocal() as db:
         account = db.get(Account, account_id)
@@ -201,6 +270,13 @@ def _process_account(user_id: int, account_id: int, *, plan_key: str) -> Account
                     # 先提交记录，避免网络请求期间长时间持有 SQLite 写事务。
                     db.commit()
 
+                    # 所有账号共享同一个全局节流节奏；只在真正发起签到前等待。
+                    _wait_before_checkin(
+                        settings,
+                        account_id=account.id,
+                        covered=first_checkin_covered,
+                    )
+                    first_checkin_covered = False
                     try:
                         lesson.checkin_lesson(lesson_id)
                     except CheckinError as exc:
@@ -313,6 +389,7 @@ def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]
     if unauthorized:
         notes.append("未授权账号已跳过：" + "；".join(unauthorized[:3]))
     for index, account_id in enumerate(account_ids):
+        account_paced = False
         if index > 0:
             delay = _inter_account_delay(settings)
             if delay > 0:
@@ -322,9 +399,16 @@ def _execute_plan(user_id: int, plan_key: str) -> tuple[str, int, int, int, str]
                     user_id,
                     account_id,
                 )
-                time_module.sleep(delay)
+                # 账号级随机等待走全局节流器，并覆盖该账号首次签到的间隔。
+                _checkin_throttle.wait_between_accounts(delay)
+                account_paced = True
         try:
-            result = _process_account(user_id, account_id, plan_key=plan_key)
+            result = _process_account(
+                user_id,
+                account_id,
+                plan_key=plan_key,
+                account_paced=account_paced,
+            )
         except Exception as exc:  # noqa: BLE001
             log.exception("巡课处理账号失败 account_id=%s", account_id)
             failed += 1
@@ -537,7 +621,7 @@ class PlanScheduler:
         self._thread = threading.Thread(target=self._run, name="plan-scheduler", daemon=True)
         self._thread.start()
         log.info(
-            "巡课计划已启动: 每 %ss 检查一次，时区 UTC+%s，账号间隔 %.0f-%.0fs",
+            "巡课计划已启动: 每 %ss 检查一次，时区 UTC+%s，全局账号签到间隔 %.0f-%.0fs",
             settings.plan_check_interval_seconds,
             settings.plan_utc_offset_hours,
             settings.plan_account_delay_min_seconds,

@@ -13,6 +13,43 @@ interface UsersPageProps {
 
 type EditorState = { mode: "create" } | { mode: "edit"; user: AdminUser } | null;
 
+interface CreatedUserInfo {
+  name: string;
+  studentNumber: string;
+  password: string;
+}
+
+function buildCreatedUserText(info: CreatedUserInfo): string {
+  return [
+    `姓名：${info.name}`,
+    `学号/登录账号：${info.studentNumber}`,
+    `初始密码：${info.password}`,
+    `登录地址：${window.location.origin}`,
+  ].join("\n");
+}
+
+/** 剪贴板 API 不可用时的降级方案。 */
+function copyWithExecCommand(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "-9999px";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  try {
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, area.value.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(area);
+  }
+}
+
 export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
   const toast = useToast();
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -25,6 +62,7 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [createdUser, setCreatedUser] = useState<CreatedUserInfo | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -49,6 +87,7 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
     setStudentNumber("");
     setPassword("");
     setActive(true);
+    setCreatedUser(null);
   }
 
   function openEdit(user: AdminUser) {
@@ -80,6 +119,7 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
     }
 
     setBusy(true);
+    const submittedPassword = password;
     try {
       if (editor.mode === "create") {
         const created = await api.post<AdminUser>("/api/admin/users", {
@@ -88,6 +128,13 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
           password,
         });
         setUsers((current) => [...current, created]);
+        setEditor(null);
+        setPassword("");
+        setCreatedUser({
+          name: created.name,
+          studentNumber: created.student_number,
+          password: submittedPassword,
+        });
         toast(`用户「${created.name}」已创建`, "success");
       } else {
         const payload: Record<string, unknown> = {
@@ -105,14 +152,37 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
           current.map((user) => (user.id === updated.id ? updated : user)),
         );
         if (updated.id === me.id) await onRefreshMe();
+        setEditor(null);
+        setPassword("");
         toast(`用户「${updated.name}」已更新`, "success");
       }
-      setEditor(null);
-      setPassword("");
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "保存失败，请重试", "error");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function closeCreatedUser() {
+    setCreatedUser(null);
+  }
+
+  async function copyCreatedUser() {
+    if (!createdUser) return;
+    const text = buildCreatedUserText(createdUser);
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("用户信息已复制", "success");
+        return;
+      } catch {
+        // 剪贴板权限被拒绝时继续尝试降级方案。
+      }
+    }
+    if (copyWithExecCommand(text)) {
+      toast("用户信息已复制", "success");
+    } else {
+      toast("复制失败，请手动选择弹窗中的信息", "error");
     }
   }
 
@@ -309,6 +379,47 @@ export function UsersPage({ me, onRefreshMe }: UsersPageProps) {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={createdUser !== null}
+        title="用户创建成功"
+        onClose={closeCreatedUser}
+        width={460}
+      >
+        {createdUser ? (
+          <div className="stack">
+            <p className="muted small">
+              请把以下信息转交给新用户。关闭弹窗后，初始密码将不再显示，请及时复制或记录。
+            </p>
+            <dl className="settings-list">
+              <div>
+                <dt>姓名</dt>
+                <dd>{createdUser.name}</dd>
+              </div>
+              <div>
+                <dt>学号 / 登录账号</dt>
+                <dd className="mono">{createdUser.studentNumber}</dd>
+              </div>
+              <div>
+                <dt>初始密码</dt>
+                <dd className="mono">{createdUser.password}</dd>
+              </div>
+              <div>
+                <dt>登录地址</dt>
+                <dd className="mono break">{window.location.origin}</dd>
+              </div>
+            </dl>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={closeCreatedUser}>
+                关闭
+              </button>
+              <button type="button" className="btn btn-primary" onClick={copyCreatedUser}>
+                复制全部
+              </button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

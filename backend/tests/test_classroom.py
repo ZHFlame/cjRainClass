@@ -537,3 +537,186 @@ def test_active_problem_carries_source_slide_index() -> None:
     active = room.snapshot()["active_problem"]
     assert active is not None
     assert active["slide_index"] == 9
+
+
+def test_option_positions_follow_slide_layout() -> None:
+    """两列 PPT 的选项顺序是列优先，前端需要按 shape 坐标还原视觉顺序。"""
+    normalized = normalize_presentation(
+        {
+            "title": "两列选项",
+            "slides": [
+                {
+                    "index": 1,
+                    "coverAlt": "https://qn-scd1.yuketang.cn/1.png",
+                    "shapes": [
+                        {
+                            "Text": "一直增大",
+                            "Left": 180.0,
+                            "Top": 338.0,
+                            "Width": 200.0,
+                            "Height": 40.0,
+                        },
+                        {
+                            "Text": "一直减小",
+                            "Left": 567.0,
+                            "Top": 345.0,
+                            "Width": 200.0,
+                            "Height": 40.0,
+                        },
+                        {
+                            "Text": "先增大后减小",
+                            "Left": 180.0,
+                            "Top": 405.0,
+                            "Width": 300.0,
+                            "Height": 40.0,
+                        },
+                        {
+                            "Text": "先减小后增大",
+                            "Left": 567.0,
+                            "Top": 409.0,
+                            "Width": 300.0,
+                            "Height": 40.0,
+                        },
+                    ],
+                    "problem": {
+                        "problemId": "layout",
+                        "problemType": 1,
+                        "body": "",
+                        "options": [
+                            {"key": "A", "value": "一直增大"},
+                            {"key": "B", "value": "先增大后减小"},
+                            {"key": "C", "value": "一直减小"},
+                            {"key": "D", "value": "先减小后增大"},
+                        ],
+                    },
+                }
+            ],
+        }
+    )
+    problem = normalized["slides"][0]["problem"]
+    assert problem is not None
+    positions = {item["key"]: (item["left"], item["top"]) for item in problem["options"]}
+    # A/C 在第一行，B/D 在第二行；按 top/left 排序后是 A、C、B、D。
+    assert positions["A"] == (180.0, 338.0)
+    assert positions["C"] == (567.0, 345.0)
+    assert positions["B"] == (180.0, 405.0)
+    assert positions["D"] == (567.0, 409.0)
+
+
+def test_room_keeps_multiple_presentations() -> None:
+    manager = SimpleNamespace(
+        settings=SimpleNamespace(upstream_base_url=BASE, upstream_ws_url="")
+    )
+    room = ClassroomRoom(
+        manager,
+        RoomCredentials(
+            account_id=1,
+            user_id=1,
+            lesson_id="l1",
+            classroom_id="c1",
+            course_name="测试",
+            classroom_name="测试班",
+            ykt_uid="1001",
+            bearer_token="bearer",
+            lesson_token="lesson",
+        ),
+    )
+    room._presentation_order = ["p1", "p2"]
+    room._presentations = {
+        "p1": {
+            "title": "第一个课件",
+            "width": 1280,
+            "height": 720,
+            "slides": [
+                {
+                    "index": 1,
+                    "image": "https://qn-scd1.yuketang.cn/p1-1.png",
+                    "thumbnail": "https://qn-scd1.yuketang.cn/p1-1.png",
+                }
+            ],
+        },
+        "p2": {
+            "title": "第二个课件",
+            "width": 1280,
+            "height": 720,
+            "slides": [
+                {
+                    "index": 1,
+                    "image": "https://qn-scd1.yuketang.cn/p2-1.png",
+                    "thumbnail": "https://qn-scd1.yuketang.cn/p2-1.png",
+                }
+            ],
+        },
+    }
+    room._presentation_revisions = {"p1": 1, "p2": 2}
+    room._presentation_id = "p2"
+    room._slides = room._presentations["p2"]["slides"]
+
+    snapshot = room.snapshot()
+    assert [item["id"] for item in snapshot["presentations"]] == ["p1", "p2"]
+    assert snapshot["presentations"][0]["title"] == "第一个课件"
+    assert "p=p1" in snapshot["presentations"][0]["slides"][0]["image_url"]
+    assert "p=p2" in snapshot["slides"][0]["image_url"]
+    assert snapshot["presentation_count"] == 2
+    assert room.slide_image_url(1, presentation_id="p1").endswith("/p1-1.png")
+
+
+def test_unlock_merges_option_positions_from_slide() -> None:
+    manager = SimpleNamespace(
+        settings=SimpleNamespace(upstream_base_url=BASE, upstream_ws_url="")
+    )
+    room = ClassroomRoom(
+        manager,
+        RoomCredentials(
+            account_id=1,
+            user_id=1,
+            lesson_id="l1",
+            classroom_id="c1",
+            course_name="测试",
+            classroom_name="测试班",
+            ykt_uid="1001",
+            bearer_token="bearer",
+            lesson_token="lesson",
+        ),
+    )
+    room._slides = [
+        {
+            "index": 1,
+            "image": "https://qn-scd1.yuketang.cn/1.png",
+            "thumbnail": "https://qn-scd1.yuketang.cn/1.png",
+            "problem": {
+                "problemId": "q1",
+                "problemType": 1,
+                "body": "",
+                "options": [
+                    {"key": "A", "value": "一直增大", "left": 180.0, "top": 338.0},
+                    {"key": "B", "value": "先增大后减小", "left": 180.0, "top": 405.0},
+                    {"key": "C", "value": "一直减小", "left": 567.0, "top": 345.0},
+                    {"key": "D", "value": "先减小后增大", "left": 567.0, "top": 409.0},
+                ],
+            },
+        }
+    ]
+    room._slide_index = 1
+    room._handle_unlock(
+        {
+            "problem": {
+                "prob": "q1",
+                "problemType": 1,
+                "body": "",
+                "limit": 60,
+                "dt": 1_700_000_000_000,
+                "options": [
+                    {"key": "A", "value": "一直增大"},
+                    {"key": "B", "value": "先增大后减小"},
+                    {"key": "C", "value": "一直减小"},
+                    {"key": "D", "value": "先减小后增大"},
+                ],
+            }
+        }
+    )
+    active = room.problem_for_answer("q1")
+    assert active is not None
+    positions = {item["key"]: item["left"] for item in active["options"]}
+    assert positions == {"A": 180.0, "B": 180.0, "C": 567.0, "D": 567.0}
+    assert active["presentation_id"] is None or isinstance(active["presentation_id"], str)

@@ -7,6 +7,7 @@ import re
 import ssl
 import time
 import uuid
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -60,6 +61,28 @@ def _int_or_none(value: Any) -> int | None:
         return None
 
 
+def _merge_option_positions(target: dict[str, Any], source: dict[str, Any]) -> None:
+    """把课件里的选项坐标合并到 WS 推送的题目数据里。
+
+    老师发布题目时，WS 消息里的 options 通常没有 shape 坐标；必须从已经
+    加载的课件页补上，前端才能按视觉位置排列选项。
+    """
+    source_options = {
+        str(option.get("key")): option
+        for option in source.get("options") or []
+        if isinstance(option, dict)
+    }
+    for option in target.get("options") or []:
+        if not isinstance(option, dict):
+            continue
+        origin = source_options.get(str(option.get("key")))
+        if not origin:
+            continue
+        for field in ("left", "top", "width", "height"):
+            if field in origin and field not in option:
+                option[field] = origin[field]
+
+
 class ClassroomRoom:
     def __init__(self, manager: ClassroomManager, credentials: RoomCredentials):
         self.manager = manager
@@ -76,6 +99,12 @@ class ClassroomRoom:
         }
         self._presentation_id = ""
         self._presentation_revision = 0
+        # 老师可能在一节课里打开多个课件；保留所有已见课件的幻灯片，
+        # 便于学生分别查看和下载，而不是只能看到当前正在播放的那一个。
+        self._presentations: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._presentation_order: list[str] = []
+        self._presentation_revisions: dict[str, int] = {}
+        self._presentation_slide_index: dict[str, int] = {}
         self._slides: list[dict[str, Any]] = []
         self._slide_index = 0
         self._timeline: list[dict[str, Any]] = []
@@ -136,6 +165,10 @@ class ClassroomRoom:
                 "height": 720,
                 "slides": [],
             }
+            self._presentations.clear()
+            self._presentation_order.clear()
+            self._presentation_revisions.clear()
+            self._presentation_slide_index.clear()
             self._slides = []
             self._slide_index = 0
             self._active_problem = None
@@ -309,6 +342,9 @@ class ClassroomRoom:
                 target_presentation = event.get("pres")
                 target_slide = event.get("si")
                 break
+        for event in timeline:
+            if event.get("pres"):
+                self._remember_presentation(str(event["pres"]))
         if target_presentation:
             await self._load_presentation(str(target_presentation))
         for event in timeline:
@@ -405,6 +441,7 @@ class ClassroomRoom:
     async def _handle_show_presentation(self, data: dict[str, Any]) -> None:
         presentation_id = data.get("presentation")
         if presentation_id:
+            self._remember_presentation(str(presentation_id))
             await self._load_presentation(str(presentation_id))
         timeline = normalize_timeline(data.get("timeline"))
         for event in timeline:
@@ -458,9 +495,44 @@ class ClassroomRoom:
                 continue
         return None
 
-    async def _load_presentation(self, presentation_id: str, *, force: bool = False) -> None:
-        if presentation_id == self._presentation_id and self._slides and not force:
+    def _remember_presentation(self, presentation_id: str) -> None:
+        if not presentation_id:
             return
+        if presentation_id not in self._presentation_order:
+            self._presentation_order.append(presentation_id)
+
+    def presentation_ids(self) -> list[str]:
+        return list(self._presentation_order)
+
+    def _presentation_sources(self) -> list[tuple[str, dict[str, Any]]]:
+        """返回已加载课件；兼容测试/旧状态里直接设置 _slides 的情况。"""
+        sources: list[tuple[str, dict[str, Any]]] = []
+        seen: set[str] = set()
+        for presentation_id in self._presentation_order:
+            data = self._presentations.get(presentation_id)
+            if data is not None:
+                sources.append((presentation_id, data))
+                seen.add(presentation_id)
+        current_id = self._presentation_id or "__current__"
+        if current_id not in seen and self._slides:
+            sources.append(
+                (
+                    current_id,
+                    {
+                        "title": self._presentation.get("title") or "",
+                        "width": self._presentation.get("width") or 1280,
+                        "height": self._presentation.get("height") or 720,
+                        "slides": self._slides,
+                    },
+                )
+            )
+        return sources
+
+    async def _fetch_presentation_data(
+        self, presentation_id: str, *, force: bool = False
+    ) -> dict[str, Any] | None:
+        if not force and presentation_id in self._presentations:
+            return self._presentations[presentation_id]
         try:
             data = await asyncio.to_thread(
                 fetch_presentation,
@@ -471,16 +543,50 @@ class ClassroomRoom:
             )
         except Exception as exc:  # noqa: BLE001
             self.error = f"PPT 加载失败：{exc}"
-            log.warning("课堂 PPT 加载失败 lesson=%s: %s", self.credentials.lesson_id, exc)
+            log.warning(
+                "课堂 PPT 加载失败 lesson=%s presentation=%s: %s",
+                self.credentials.lesson_id,
+                presentation_id,
+                exc,
+            )
             self._bump()
+            return None
+        self._remember_presentation(presentation_id)
+        self._presentations[presentation_id] = data
+        self._presentation_revisions[presentation_id] = (
+            self._presentation_revisions.get(presentation_id, 0) + 1
+        )
+        return data
+
+    async def ensure_presentation(self, presentation_id: str) -> dict[str, Any] | None:
+        """按需加载老师打开过的其他课件；不会改变当前正在播放的课件。"""
+        if presentation_id not in self._presentation_order:
+            return None
+        return await self._fetch_presentation_data(presentation_id)
+
+    async def _load_presentation(self, presentation_id: str, *, force: bool = False) -> None:
+        if (
+            presentation_id == self._presentation_id
+            and self._slides
+            and not force
+        ):
+            return
+        previous_id = self._presentation_id
+        if previous_id and self._slide_index:
+            self._presentation_slide_index[previous_id] = self._slide_index
+        data = await self._fetch_presentation_data(presentation_id, force=force)
+        if data is None:
             return
         self._presentation = data
         self._presentation_id = presentation_id
-        self._presentation_revision += 1
+        self._presentation_revision = self._presentation_revisions.get(presentation_id, 0)
         self._slides = list(data.get("slides") or [])
+        self._slide_index = 0
+        self._active_problem = None
         self.error = ""
-        if self._slide_index:
-            self._set_slide(self._slide_index)
+        restore = self._presentation_slide_index.get(presentation_id)
+        if restore:
+            self._set_slide(restore)
         self._bump()
 
     async def refresh_presentation(self) -> None:
@@ -489,20 +595,94 @@ class ClassroomRoom:
             return
         await self._load_presentation(self._presentation_id, force=True)
 
+    def _presentation_slide_entries(self, presentation_id: str) -> list[dict[str, Any]]:
+        data = self._presentations.get(presentation_id)
+        if data is None and presentation_id == (self._presentation_id or "__current__"):
+            data = {"slides": self._slides}
+        if not data:
+            return []
+        base = (
+            f"/api/accounts/{self.credentials.account_id}"
+            f"/lessons/{self.credentials.lesson_id}/classroom/slides"
+        )
+        revision = self._presentation_revisions.get(presentation_id, 0)
+        query = f"?v={revision}"
+        if presentation_id and presentation_id != "__current__":
+            query += f"&p={quote(presentation_id, safe='')}"
+        return [
+            {
+                "index": slide.get("index"),
+                "image_url": f"{base}/{slide.get('index')}/image{query}",
+                "thumbnail_url": f"{base}/{slide.get('index')}/image{query}&thumb=1",
+                "has_problem": bool(slide.get("problem")),
+            }
+            for slide in data.get("slides") or []
+        ]
+
+    def presentation_payload(self, presentation_id: str) -> dict[str, Any] | None:
+        data = self._presentations.get(presentation_id)
+        if data is None:
+            return None
+        return {
+            "id": presentation_id,
+            "title": str(data.get("title") or ""),
+            "width": int(data.get("width") or 1280),
+            "height": int(data.get("height") or 720),
+            "slide_count": len(data.get("slides") or []),
+            "revision": self._presentation_revisions.get(presentation_id, 0),
+            "slides": self._presentation_slide_entries(presentation_id),
+        }
+
+    def presentation_list(self) -> list[dict[str, Any]]:
+        ids = list(self._presentation_order)
+        current_id = self._presentation_id or "__current__"
+        if current_id not in ids:
+            ids.append(current_id)
+        result: list[dict[str, Any]] = []
+        for presentation_id in ids:
+            data = self._presentations.get(presentation_id)
+            if data is None and presentation_id == current_id:
+                data = {
+                    "title": self._presentation.get("title") or "",
+                    "width": self._presentation.get("width") or 1280,
+                    "height": self._presentation.get("height") or 720,
+                    "slides": self._slides,
+                }
+            loaded = data is not None
+            result.append(
+                {
+                    "id": presentation_id,
+                    "title": str((data or {}).get("title") or ""),
+                    "active": presentation_id == current_id,
+                    "loaded": loaded,
+                    "width": int((data or {}).get("width") or 1280),
+                    "height": int((data or {}).get("height") or 720),
+                    "slide_count": len((data or {}).get("slides") or []),
+                    "revision": self._presentation_revisions.get(presentation_id, 0),
+                    "slides": self._presentation_slide_entries(presentation_id),
+                }
+            )
+        return result
+
     def _find_problem(self, problem_id: str) -> dict[str, Any] | None:
-        for slide in self._slides:
-            problem = slide.get("problem")
-            if problem and str(problem.get("problemId")) == str(problem_id):
-                return problem
+        for _presentation_id, data in self._presentation_sources():
+            for slide in data.get("slides") or []:
+                problem = slide.get("problem")
+                if problem and str(problem.get("problemId")) == str(problem_id):
+                    return problem
         return None
 
+    def _problem_location(self, problem_id: str) -> tuple[str | None, int | None]:
+        for presentation_id, data in self._presentation_sources():
+            for slide in data.get("slides") or []:
+                problem = slide.get("problem")
+                if problem and str(problem.get("problemId")) == str(problem_id):
+                    index = slide.get("index")
+                    return presentation_id, int(index) if index is not None else None
+        return None, None
+
     def _problem_slide_index(self, problem_id: str) -> int | None:
-        for slide in self._slides:
-            problem = slide.get("problem")
-            if problem and str(problem.get("problemId")) == str(problem_id):
-                index = slide.get("index")
-                return int(index) if index is not None else None
-        return None
+        return self._problem_location(problem_id)[1]
 
     def _unlock_problem(
         self,
@@ -512,7 +692,11 @@ class ClassroomRoom:
         dt: Any,
         problem_data: dict[str, Any] | None = None,
     ) -> None:
-        problem = problem_data or self._find_problem(problem_id)
+        slide_problem = self._find_problem(problem_id)
+        if problem_data is not None and slide_problem is not None:
+            _merge_option_positions(problem_data, slide_problem)
+        problem = problem_data or slide_problem
+        presentation_id, slide_index = self._problem_location(problem_id)
         meta: dict[str, Any] = {
             "problemId": problem_id,
             "limit": _int_or_none(limit) or 0,
@@ -520,6 +704,8 @@ class ClassroomRoom:
             "extended_seconds": 0,
             "deadline_ms": None,
             "problem": problem,
+            "presentation_id": presentation_id or self._presentation_id or None,
+            "slide_index": slide_index or self._slide_index or None,
         }
         limit_seconds = meta["limit"]
         if limit_seconds > 0:
@@ -538,6 +724,14 @@ class ClassroomRoom:
             return None
         deadline = meta.get("deadline_ms")
         now = _now_ms()
+        presentation_id = meta.get("presentation_id")
+        slide_index = meta.get("slide_index")
+        if presentation_id is None or slide_index is None:
+            location_id, location_index = self._problem_location(
+                str(problem["problemId"])
+            )
+            presentation_id = presentation_id or location_id
+            slide_index = slide_index or location_index
         return {
             **problem,
             "limit": meta.get("limit") or 0,
@@ -546,7 +740,8 @@ class ClassroomRoom:
             "remaining_ms": max(0, int(deadline) - now) if deadline else None,
             "late": bool(deadline and now > int(deadline)),
             "extended_seconds": meta.get("extended_seconds") or 0,
-            "slide_index": self._problem_slide_index(str(problem["problemId"])),
+            "presentation_id": presentation_id,
+            "slide_index": slide_index,
             "submitted": self._submitted.get(str(problem["problemId"])),
         }
 
@@ -612,22 +807,24 @@ class ClassroomRoom:
     def preview_problems(self) -> list[dict[str, Any]]:
         """课件里出现的全部题目，包括尚未发布的题；不包含答案。"""
         result: dict[str, dict[str, Any]] = {}
-        for slide in self._slides:
-            problem = slide.get("problem")
-            if not isinstance(problem, dict):
-                continue
-            problem_id = str(problem.get("problemId"))
-            if not problem_id or problem_id in result:
-                continue
-            meta = self._unlocked.get(problem_id)
-            if meta:
-                item = self._build_active_problem(meta) or dict(problem)
-            else:
-                item = dict(problem)
-            item["slide_index"] = slide.get("index")
-            item["published"] = bool(meta)
-            item["submitted"] = self._submitted.get(problem_id)
-            result[problem_id] = item
+        for presentation_id, data in self._presentation_sources():
+            for slide in data.get("slides") or []:
+                problem = slide.get("problem")
+                if not isinstance(problem, dict):
+                    continue
+                problem_id = str(problem.get("problemId"))
+                if not problem_id or problem_id in result:
+                    continue
+                meta = self._unlocked.get(problem_id)
+                if meta:
+                    item = self._build_active_problem(meta) or dict(problem)
+                else:
+                    item = dict(problem)
+                item["presentation_id"] = presentation_id
+                item["slide_index"] = slide.get("index")
+                item["published"] = bool(meta)
+                item["submitted"] = self._submitted.get(problem_id)
+                result[problem_id] = item
         # 老师单独推送、但不属于任何课件页的题，也要出现在收件箱里。
         for problem_id, meta in self._unlocked.items():
             if problem_id in result:
@@ -635,7 +832,7 @@ class ClassroomRoom:
             item = self._build_active_problem(meta)
             if item is None:
                 continue
-            item["slide_index"] = None
+            item["slide_index"] = item.get("slide_index")
             item["published"] = True
             item["submitted"] = self._submitted.get(problem_id)
             result[problem_id] = item
@@ -722,22 +919,10 @@ class ClassroomRoom:
         return result
 
     def snapshot(self) -> dict[str, Any]:
-        base = (
-            f"/api/accounts/{self.credentials.account_id}"
-            f"/lessons/{self.credentials.lesson_id}/classroom/slides"
+        slides = self._presentation_slide_entries(
+            self._presentation_id or "__current__"
         )
-        query = f"?v={self._presentation_revision}"
-        if self._presentation_id:
-            query += f"&p={quote(self._presentation_id, safe='')}"
-        slides = [
-            {
-                "index": slide.get("index"),
-                "image_url": f"{base}/{slide.get('index')}/image{query}",
-                "thumbnail_url": f"{base}/{slide.get('index')}/image{query}&thumb=1",
-                "has_problem": bool(slide.get("problem")),
-            }
-            for slide in self._slides
-        ]
+        presentations = self.presentation_list()
         active = None
         if self._active_problem:
             problem_id = str(self._active_problem.get("problemId"))
@@ -765,6 +950,8 @@ class ClassroomRoom:
             "trace_enabled": self.trace is not None,
             "presentation_id": self._presentation_id,
             "presentation_title": self._presentation.get("title") or "",
+            "presentation_count": len(presentations),
+            "presentations": presentations,
             "width": self._presentation.get("width") or 1280,
             "height": self._presentation.get("height") or 720,
             "slide_index": self._slide_index,
@@ -779,16 +966,34 @@ class ClassroomRoom:
             "updated_at": datetime.now(UTC).isoformat(),
         }
 
-    def slide_image_url(self, index: int, *, thumb: bool = False) -> str | None:
-        for slide in self._slides:
+    def slide_image_url(
+        self,
+        index: int,
+        *,
+        thumb: bool = False,
+        presentation_id: str | None = None,
+    ) -> str | None:
+        target_id = presentation_id or self._presentation_id or "__current__"
+        data = self._presentations.get(target_id)
+        if data is None and target_id == (self._presentation_id or "__current__"):
+            data = {"slides": self._slides}
+        if not data:
+            return None
+        for slide in data.get("slides") or []:
             if int(slide.get("index") or 0) == int(index):
                 url = slide.get("thumbnail") if thumb else slide.get("image")
                 return str(url) if url else None
         return None
 
-    def slide_image_urls(self) -> list[str]:
+    def slide_image_urls(self, presentation_id: str | None = None) -> list[str]:
+        target_id = presentation_id or self._presentation_id or "__current__"
+        data = self._presentations.get(target_id)
+        if data is None and target_id == (self._presentation_id or "__current__"):
+            data = {"slides": self._slides}
+        if not data:
+            return []
         urls: list[str] = []
-        for slide in self._slides:
+        for slide in data.get("slides") or []:
             url = slide.get("image") or slide.get("thumbnail")
             if url:
                 urls.append(str(url))
