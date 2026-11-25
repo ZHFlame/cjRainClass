@@ -36,11 +36,6 @@ import {
   type ProblemDraft,
 } from "../lib/classroomDraft";
 import { ClassroomTelemetry } from "../lib/classroomTelemetry";
-import {
-  isTwoColumnLayout,
-  optionText,
-  orderOptionsByPosition,
-} from "../lib/classroomOptions";
 
 const TYPE_LABELS: Record<number, string> = {
   1: "单选题",
@@ -695,28 +690,21 @@ export function ClassroomPage() {
     Boolean(active) &&
     active?.published !== false &&
     [1, 2, 3, 4, 5].includes(active?.problemType ?? 0);
-  const orderedOptions = useMemo(
-    () => orderOptionsByPosition(active?.options ?? []),
-    [active?.options],
-  );
-  const twoColumnOptions = useMemo(
-    () => isTwoColumnLayout(active?.options ?? []),
-    [active?.options],
-  );
-  const optionsReordered = useMemo(
-    () =>
-      active?.options != null
-      && orderedOptions.length === active.options.length
-      && orderedOptions.some((option, index) => option.key !== active.options[index]?.key),
-    [active?.options, orderedOptions],
-  );
-  const selectedAnswerSummary = useMemo(() => {
-    if (!active || ![1, 2, 3].includes(active.problemType)) return "";
-    return orderedOptions
-      .filter((option) => answer.includes(option.key))
-      .map((option) => `${option.key}. ${optionText(option)}`)
-      .join("；");
-  }, [active, answer, orderedOptions]);
+  // 答题页只展示 A/B/C/D 字母，选项文字和图片全部以课件为准。
+  const choiceKeys = useMemo(() => {
+    const keys = (active?.options ?? [])
+      .map((option) => option.key)
+      .filter((key) => Boolean(key));
+    if (keys.length > 0) {
+      return [...new Set(keys)].sort((left, right) => left.localeCompare(right));
+    }
+    return active && [1, 2, 3].includes(active.problemType)
+      ? ["A", "B", "C", "D"]
+      : [];
+  }, [active]);
+  const selectedKeysLabel = active && [1, 2, 3].includes(active.problemType)
+    ? [...answer].sort().join("、")
+    : "";
   const formLocked =
     !canAnswer || busy || Boolean(snapshot?.lesson_finished) || Boolean(activeSubmitted);
   // 同一道题只允许提交一次：提交成功后隐藏所有修改/再次提交入口。
@@ -1740,42 +1728,12 @@ export function ClassroomPage() {
                 ) : null}
 
                 {answerSlide ? (
-                  <figure
-                    className={`answer-slide${active.body ? " compact" : ""}${active.body ? "" : " lead"}`}
-                  >
-                    <div className="answer-slide-image">
-                      <img
-                        src={answerSlide.image_url}
-                        alt={`第 ${answerSlide.index} 页课件`}
-                        loading="eager"
-                        decoding="async"
-                      />
-                      {answerPresentation
-                        ? orderedOptions
-                            .filter(
-                              (option) =>
-                                Number.isFinite(option.left)
-                                && Number.isFinite(option.top),
-                            )
-                            .map((option) => (
-                              <span
-                                key={`marker-${option.key}`}
-                                className="answer-option-key"
-                                style={{
-                                  left: `${Math.max(
-                                    0,
-                                    (Number(option.left) / (answerPresentation.width || 1)) * 100 - 2.4,
-                                  )}%`,
-                                  top: `${(Number(option.top) / (answerPresentation.height || 1)) * 100}%`,
-                                }}
-                              >
-                                {option.key}
-                              </span>
-                            ))
-                        : null}
-                    </div>
-                    <figcaption>
-                      <span>题目所在课件 · 第 {answerSlide.index} 页</span>
+                  <figure className="answer-slide">
+                    <div className="answer-slide-head">
+                      <div className="answer-slide-title">
+                        <span className="badge badge-info">题目所在课件</span>
+                        <span className="muted small">第 {answerSlide.index} 页</span>
+                      </div>
                       <button
                         type="button"
                         className="btn btn-ghost btn-small"
@@ -1788,9 +1746,17 @@ export function ClassroomPage() {
                           setViewIndex(answerSlide.index);
                         }}
                       >
-                        去课件看这一页
+                        打开课件
                       </button>
-                    </figcaption>
+                    </div>
+                    <div className="answer-slide-image">
+                      <img
+                        src={answerSlide.image_url}
+                        alt={`第 ${answerSlide.index} 页课件`}
+                        loading="eager"
+                        decoding="async"
+                      />
+                    </div>
                   </figure>
                 ) : null}
 
@@ -1811,41 +1777,47 @@ export function ClassroomPage() {
                 ) : null}
 
                 {[1, 2, 3].includes(active.problemType) ? (
-                  <>
-                    <div className={`problem-options${twoColumnOptions ? " options-grid" : ""}`}>
-                      {orderedOptions.map((option) => {
-                      const selected = answer.includes(option.key);
-                      return (
-                        <button
-                          key={option.key}
-                          type="button"
-                          className={`problem-option${selected ? " selected" : ""}`}
-                          onClick={() => updateChoice(
-                            active.problemType === 2
-                              ? selected
-                                ? answer.filter((item) => item !== option.key)
-                                : [...answer, option.key]
-                              : [option.key],
-                          )}
-                          disabled={formLocked}
-                        >
-                          <span className={`option-marker${active.problemType === 2 ? " square" : ""}`}>
-                            {selected ? "✓" : option.key}
-                          </span>
-                          <RichText html={option.value} inline className="option-value" />
-                          {option.image ? (
-                            <img className="option-image" src={proxyImage(option.image)} alt="" />
-                          ) : null}
-                        </button>
+                  <div className="choice-answer">
+                    <div className="choice-answer-head">
+                      <strong>选择答案</strong>
+                      <span className="muted small">
+                        {answerSlide ? "选项内容请查看上方课件" : "本题未关联课件，请结合题干作答"}
+                      </span>
+                    </div>
+                    <div
+                      className="choice-key-grid"
+                      role="group"
+                      aria-label="答案选项"
+                    >
+                      {choiceKeys.map((key) => {
+                        const selected = answer.includes(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`choice-key${selected ? " selected" : ""}`}
+                            aria-pressed={selected}
+                            aria-label={`选项 ${key}`}
+                            onClick={() => updateChoice(
+                              active.problemType === 2
+                                ? selected
+                                  ? answer.filter((item) => item !== key)
+                                  : [...answer, key]
+                                : [key],
+                            )}
+                            disabled={formLocked}
+                          >
+                            {key}
+                          </button>
                         );
                       })}
                     </div>
-                    {optionsReordered ? (
-                      <p className="muted small options-order-note">
-                        选项已按课件中的实际位置排列，请以课件字母为准。
-                      </p>
-                    ) : null}
-                  </>
+                    <p className="muted small choice-hint">
+                      {answerSlide
+                        ? "只提交选项字母；题目和选项内容以课件为准。"
+                        : "只提交选项字母。"}
+                    </p>
+                  </div>
                 ) : null}
 
                 {active.problemType === 4 ? (
@@ -1898,8 +1870,8 @@ export function ClassroomPage() {
                   <p className="muted small">本题未设置倒计时。</p>
                 ) : null}
 
-                {selectedAnswerSummary ? (
-                  <p className="selected-answer-summary">已选：{selectedAnswerSummary}</p>
+                {selectedKeysLabel ? (
+                  <p className="selected-answer-summary">已选：{selectedKeysLabel}</p>
                 ) : null}
 
                 {activeSubmitted ? (

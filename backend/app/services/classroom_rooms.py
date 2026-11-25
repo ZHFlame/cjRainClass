@@ -61,28 +61,6 @@ def _int_or_none(value: Any) -> int | None:
         return None
 
 
-def _merge_option_positions(target: dict[str, Any], source: dict[str, Any]) -> None:
-    """把课件里的选项坐标合并到 WS 推送的题目数据里。
-
-    老师发布题目时，WS 消息里的 options 通常没有 shape 坐标；必须从已经
-    加载的课件页补上，前端才能按视觉位置排列选项。
-    """
-    source_options = {
-        str(option.get("key")): option
-        for option in source.get("options") or []
-        if isinstance(option, dict)
-    }
-    for option in target.get("options") or []:
-        if not isinstance(option, dict):
-            continue
-        origin = source_options.get(str(option.get("key")))
-        if not origin:
-            continue
-        for field in ("left", "top", "width", "height"):
-            if field in origin and field not in option:
-                option[field] = origin[field]
-
-
 class ClassroomRoom:
     def __init__(self, manager: ClassroomManager, credentials: RoomCredentials):
         self.manager = manager
@@ -692,10 +670,7 @@ class ClassroomRoom:
         dt: Any,
         problem_data: dict[str, Any] | None = None,
     ) -> None:
-        slide_problem = self._find_problem(problem_id)
-        if problem_data is not None and slide_problem is not None:
-            _merge_option_positions(problem_data, slide_problem)
-        problem = problem_data or slide_problem
+        problem = problem_data or self._find_problem(problem_id)
         presentation_id, slide_index = self._problem_location(problem_id)
         meta: dict[str, Any] = {
             "problemId": problem_id,

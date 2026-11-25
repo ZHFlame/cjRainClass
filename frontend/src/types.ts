@@ -177,11 +177,6 @@ export interface ClassroomOption {
   key: string;
   value: string;
   image?: string | null;
-  /** 选项在课件中的视觉位置，用于还原两列 PPT 的阅读顺序。 */
-  left?: number | null;
-  top?: number | null;
-  width?: number | null;
-  height?: number | null;
 }
 
 export interface ClassroomBlank {
