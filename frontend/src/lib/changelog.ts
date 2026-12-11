@@ -15,6 +15,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-11",
+    title: "动态码签到功能下线说明",
+    items: [
+      "雨课堂 12 月 11 日更新后，动态二维码签到方案已失效。",
+      "首页新增公告：相关代码已开源，技术报告将更新至博客。",
+      "README 补充功能状态、使用数据和公开仓库说明。",
+    ],
+  },
+  {
     date: "2026-11-25",
     title: "课堂答题与体验修复",
     items: [

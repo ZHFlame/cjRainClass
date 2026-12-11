@@ -725,6 +725,60 @@ ul {
   box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.1);
 }
 
+/* ---------- deprecation notice ---------- */
+
+.deprecation-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border-color: #f0d8ad;
+  background: linear-gradient(135deg, rgba(255, 246, 229, 0.92), var(--surface) 64%);
+}
+
+.deprecation-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.deprecation-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.deprecation-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.deprecation-head h2 {
+  font-size: 15.5px;
+  line-height: 1.4;
+}
+
+.deprecation-copy p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.deprecation-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
 /* ---------- lessons ---------- */
 
 .lesson-grid {
@@ -1933,6 +1987,29 @@ ul {
     width: auto;
     min-height: 40px;
     padding: 9px 12px;
+  }
+
+  .deprecation-notice {
+    padding: 15px 14px;
+    gap: 11px;
+  }
+
+  .deprecation-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .deprecation-head h2 {
+    font-size: 14.5px;
+  }
+
+  .deprecation-links {
+    width: 100%;
+  }
+
+  .deprecation-links .btn {
+    flex: 1 1 auto;
   }
 
   .lesson-meta {

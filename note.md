@@ -12,7 +12,7 @@ I fount that the general step to get the QR code for login is to send a GET requ
   "data": {
     "qrContent": "http://weixin.qq.com/q/02ilMZUHCc92_1VBX_NGcY",
     "qrImage": "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=gQFH8DwAAAAAAAAAAS5odHRwOi8vd2VpeGluLnFxLmNvbS9xLzAyaWxNWlVIQ2M5Ml8xVkJYX05HY1kAAgTlaf5qAwSAUQEA",
-    "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZCI6IjJkNzk0ZmIwLTIwNjMtNDQ1NS1hZTEyLTMxNzM3ZTVkNTAxMSIsImlhdCI6MTc5NTA1ODE0OSwiZXhwIjoxNzk1MDU4MjA5fQ.w91vxDwxZFaamnd5Rjq1TsqhZt-AQBDIHdeA5_SxJns"
+    "token": "<已脱敏的 JWT>"
   }
 }
 '''

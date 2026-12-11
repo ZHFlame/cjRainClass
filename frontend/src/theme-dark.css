@@ -140,6 +140,11 @@
   border-color: #2a4270;
 }
 
+[data-theme="dark"] .deprecation-notice {
+  border-color: #5a4a24;
+  background: linear-gradient(135deg, rgba(45, 36, 18, 0.92), var(--surface) 64%);
+}
+
 [data-theme="dark"] .badge-success {
   color: #6fe3aa;
 }

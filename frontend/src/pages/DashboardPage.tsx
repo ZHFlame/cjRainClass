@@ -6,7 +6,12 @@ import { AccountAvatar } from "../components/AccountAvatar";
 import { Disclaimer } from "../components/Disclaimer";
 import { useToast } from "../components/Toast";
 import { Modal } from "../components/Modal";
-import { BookIcon, RefreshIcon } from "../components/Icons";
+import {
+  AlertIcon,
+  BookIcon,
+  ExternalLinkIcon,
+  RefreshIcon,
+} from "../components/Icons";
 import { formatDateTime, shortId } from "../lib/format";
 
 function resultBadge(record?: Checkin) {
@@ -255,6 +260,42 @@ export function DashboardPage() {
       </section>
 
       {error ? <div className="alert alert-danger">{error}</div> : null}
+
+      <section className="card deprecation-notice" aria-label="动态码签到功能公告">
+        <span className="deprecation-icon">
+          <AlertIcon size={20} />
+        </span>
+        <div className="deprecation-copy">
+          <div className="deprecation-head">
+            <h2>动态码签到功能已不再可用</h2>
+            <span className="badge badge-warning">2026-12-11 更新</span>
+          </div>
+          <p>
+            受雨课堂 12 月 11 日更新影响，基于动态二维码的签到方案已失效，相关入口不再保证可用。
+            相关代码已开源，可供学习研究；相关技术报告将更新至博客。
+          </p>
+          <div className="deprecation-links">
+            <a
+              className="btn btn-ghost btn-small"
+              href="https://github.com/ZHFlame/cjRainClass"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              查看开源代码
+              <ExternalLinkIcon size={13} />
+            </a>
+            <a
+              className="btn btn-ghost btn-small"
+              href="https://www.fxdev.cn"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              阅读技术报告
+              <ExternalLinkIcon size={13} />
+            </a>
+          </div>
+        </div>
+      </section>
 
       {loadingAccounts ? (
         <div className="card empty-card">

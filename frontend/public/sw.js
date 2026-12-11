@@ -1,4 +1,4 @@
-const CACHE = "ykt-shell-v9";
+const CACHE = "ykt-shell-v10";
 const PUSH_CACHE = "rainclass-push-v1";
 const PUSH_SUBSCRIPTION_KEY = "/__rainclass_push_subscription__";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
